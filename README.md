@@ -1,4 +1,28 @@
-# Linux LM Studio Local Agents
+# Linux LM Studio Local Agents — LM Studio server installer
+
+[![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_lmstudio_local_agents)](https://github.com/mikaeltorni/linux_lmstudio_local_agents/commits/master)
+[![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_lmstudio_local_agents)](https://github.com/mikaeltorni/linux_lmstudio_local_agents/graphs/commit-activity)
+[![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_lmstudio_local_agents)](https://github.com/mikaeltorni/linux_lmstudio_local_agents/issues)
+
+Linux LM Studio Local Agents is an LM Studio server installer that runs a local OpenAI-compatible service and manages GGUF model selection for Ubuntu developers.
+
+Use it to manage GGUF model selection and an OpenAI-compatible systemd user service on Ubuntu. It uses [LM Studio's lms CLI](https://lmstudio.ai/docs/cli) for model and server operations.
+
+[Installation guide](#install) · [MT Stack project guide](https://github.com/mikaeltorni/mt_stack#related-linux-setup-projects) · [FAQ](#frequently-asked-questions) · [MIT License](LICENSE.md)
+
+## Inspect the installer components
+
+On Ubuntu, list the installer components and their defaults before choosing what to install.
+
+```bash
+git clone https://github.com/mikaeltorni/linux_lmstudio_local_agents.git
+cd linux_lmstudio_local_agents
+bash install.sh --list-components
+```
+
+The catalog gives the component ID, label, and default state for each selection.
+
+![Terminal output from the installer query, showing component IDs, labels and default states.](docs/component-catalog.png)
 
 Run `bash install.sh`, highlight `models`, and press `→` to open the same nested
 screen used by the aggregate `installation_scripts` installer. Press `A` repeatedly to
@@ -13,8 +37,6 @@ Full Hugging Face repository URLs are passed to LM Studio's downloader. Direct
 `.gguf` file URLs retain resumable curl/checksum handling. Catalog specs use the
 documented `owner/model@quant` form.
 
-> Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
-
 Standalone installer and runtime for **LM Studio local-agent serving**: it installs
 the LM Studio AppImage plus the official llmster/CLI bundle, runs the headless
 OpenAI-compatible server as a systemd user service, and manages a registry of local GGUF models with an
@@ -22,7 +44,7 @@ interactive installer for choosing which models to install, which stays loaded,
 and which the active "main" model switches to.
 
 This subsystem used to live inside
-[`agent_command_center`](https://github.com/mikaeltorni/agent_command_center); it
+`agent_command_center`; it
 now lives here as the single source of truth for local model serving. Agent
 Codex/Claude setup and `linux_programming_setup` expose consumer-facing model
 choices that delegate here; Agent Command Center only consumes the running
@@ -95,11 +117,10 @@ Installs and runs **standalone**; siblings below only enhance it.
   exposes Qwen3.8-27B and custom switchable coding models;
   [`linux_programming_setup`](https://github.com/mikaeltorni/linux_programming_setup)
   exposes VibeThinker and custom switch-free autocomplete models; and
-  [`agent_command_center`](https://github.com/mikaeltorni/agent_command_center)
+  `agent_command_center`
   talks to the resulting service. None is required for this repo to function.
 
-See the full cross-repository map in
-[installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
+See the [public MT Stack project guide](https://github.com/mikaeltorni/mt_stack#related-linux-setup-projects) for standalone installation options.
 
 ## Install
 
@@ -186,6 +207,28 @@ installer), already-installed components show a green `✓`. Select one with
 uses a live check where deterministic and otherwise an install receipt under
 `${XDG_STATE_HOME:-~/.local/state}/isc/receipts/`; a component without a reversal
 step simply clears that receipt on uninstall.
+
+## Frequently asked questions
+
+### Can LM Studio start without choosing a model?
+
+The core installer stages the app and the user service. GGUF model selection is an optional component and opens its own menu.
+
+### How do I choose a GGUF model to load at startup?
+
+Open the Models component and use its startup selection command. The saved model registry controls the startup flags consumed by the user service.
+
+### What can I enter in the model picker?
+
+The picker accepts a Hugging Face repository URL, a direct GGUF file URL, or the catalog form documented below. Direct files can use resumable downloads and checksum verification.
+
+### How do model switch groups work?
+
+An environment-selected model replaces the other startup models in its exclusivity group. Ungrouped selections are additive and can fail if the GPU runs out of VRAM.
+
+### Which process serves the OpenAI-compatible endpoint?
+
+The installation configures LM Studio serving through a systemd user unit. The unit runs in the user's session and uses the model settings selected through this project.
 
 ## Disclaimer
 
