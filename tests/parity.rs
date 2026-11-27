@@ -99,6 +99,21 @@ fn rust_cli_matches_python_on_the_shipped_catalog() {
 }
 
 #[test]
+/// Use the same indexed path in the native and reference CLIs.
+/// Parameters: none.
+/// Returns: None.
+fn direct_hugging_face_download_uses_repository_path() {
+    println!("parameters=none");
+    compare(
+        &["profile-from-source", "--source", "https://huggingface.co/acme/model-GGUF/resolve/main/model.Q4.gguf?download=true"],
+        &[],
+        None,
+        true,
+    );
+    println!("None");
+}
+
+#[test]
 fn upgrade_keeps_a_current_catalog() {
     let shipped = catalog().display().to_string();
     compare(&["upgrade-catalog", "--shipped-catalog", &shipped], &[], None, true);

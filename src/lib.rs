@@ -730,7 +730,11 @@ pub(crate) fn custom_profile_from_source(source: &str) -> Result<Value, String> 
     Ok(profile)
 }
 
+/// Normalize an explicit or source-derived custom model profile.
+/// Parameters: spec - custom model configuration including its optional source URL.
+/// Returns: the normalized profile or validation error.
 pub(crate) fn normalize_custom_profile(spec: &Value) -> Result<Value, String> {
+    eprintln!("spec_fields={:?}", spec.as_object().map(|object| object.keys().collect::<Vec<_>>()));
     let raw_id = spec.get("id").and_then(Value::as_str).filter(|value| !value.is_empty())
         .or_else(|| spec.get("name").and_then(Value::as_str))
         .unwrap_or("");
@@ -741,12 +745,14 @@ pub(crate) fn normalize_custom_profile(spec: &Value) -> Result<Value, String> {
     let model_key = spec.get("model_key").and_then(Value::as_str).unwrap_or("").trim();
     let model_key = if model_key.is_empty() { model_id.clone() } else { model_key.to_string() };
     let download_url = spec.get("download_url").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    if !download_url.is_empty() {
+    let parsed_download = if download_url.is_empty() {
+        None
+    } else {
         match Url::parse(&download_url) {
-            Ok(url) if matches!(url.scheme(), "http" | "https") && url.host().is_some() => {}
+            Ok(url) if matches!(url.scheme(), "http" | "https") && url.host().is_some() => Some(url),
             _ => return Err("custom model download URL must be an HTTP(S) URL".into()),
         }
-    }
+    };
     let sha256 = match spec.get("sha256") {
         Some(Value::String(text)) => text.trim().to_string(),
         Some(other) if !other.is_null() => other.to_string(),
@@ -757,7 +763,9 @@ pub(crate) fn normalize_custom_profile(spec: &Value) -> Result<Value, String> {
     }
     let mut model_path = spec.get("model_path").and_then(Value::as_str).unwrap_or("").trim().to_string();
     if model_path.is_empty() {
-        if !download_url.is_empty() {
+        if let Some(hugging_face_path) = parsed_download.as_ref().and_then(indexed_hugging_face_path) {
+            model_path = hugging_face_path;
+        } else if !download_url.is_empty() {
             let base = download_url.split('?').next().unwrap_or("").trim_end_matches('/').rsplit('/').next().unwrap_or("");
             model_path = if base.is_empty() { format!("{model_id}.gguf") } else { format!("{model_id}/{base}") };
         } else {
@@ -814,7 +822,30 @@ pub(crate) fn normalize_custom_profile(spec: &Value) -> Result<Value, String> {
     if !sha256.is_empty() {
         profile["sha256"] = Value::String(sha256.to_ascii_lowercase());
     }
+    eprintln!("model_path={:?}", profile.get("model_path"));
     Ok(profile)
+}
+
+/// Map a Hugging Face direct GGUF URL to LM Studio's indexed repository layout.
+/// Parameters: url - parsed and validated download URL.
+/// Returns: the repository-relative model path when the source has that layout.
+fn indexed_hugging_face_path(url: &Url) -> Option<String> {
+    eprintln!("url_host={:?}, url_path_bytes={}", url.host_str(), url.path().len());
+    let components: Vec<_> = url.path().trim_start_matches('/').split('/').collect();
+    let component = Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]*$").expect("repository segment");
+    let result = match components.as_slice() {
+        [owner, repo, "resolve", _, .., file]
+            if matches!(url.host_str(), Some("huggingface.co" | "www.huggingface.co"))
+                && component.is_match(owner)
+                && component.is_match(repo)
+                && file.to_ascii_lowercase().ends_with(".gguf") =>
+        {
+            Some(format!("{owner}/{repo}/{file}"))
+        }
+        _ => None,
+    };
+    eprintln!("{result:?}");
+    result
 }
 
 fn custom_install_selection(registry: &Value, spec: &Value, role: &str) -> Result<Value, String> {
