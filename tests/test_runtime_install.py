@@ -283,3 +283,34 @@ def test_app_install_provides_node_for_advanced_model_loading():
     """Clean full installs include Node for the official LM Studio SDK loader."""
     source = LIBRARY.read_text(encoding="utf-8")
     assert "apt_install curl unzip wget xdg-utils nodejs" in source
+
+
+def test_app_detection_uses_configured_path(tmp_path):
+    """Detect an executable LM Studio application in the configured app tree.
+
+    Parameters: tmp_path - fresh application directory and account fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    install_dir = tmp_path / "custom LM Studio"
+    install_dir.mkdir()
+    script = f"""
+export LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
+export USER="$(id -un)"
+unset SUDO_USER
+getent() {{ printf '%s:x:%s:%s::%s:/bin/bash\\n' "$USER" "$(id -u)" "$(id -g)" "$HOME"; }}
+export -f getent
+bash {str(ROOT / "install.sh")!r} --detect
+"""
+    absent = run_bash(script, tmp_path)
+    assert absent.returncode == 0, absent.stderr
+    assert "lm_studio_app\tabsent" in absent.stdout
+    for entry in ("lm-studio", "AppRun"):
+        binary = install_dir / entry
+        binary.write_text("#!/bin/sh\nexit 0\n")
+        binary.chmod(0o755)
+        detected = run_bash(script, tmp_path)
+        assert detected.returncode == 0, (entry, detected.stderr)
+        assert "lm_studio_app\tinstalled" in detected.stdout, (entry, detected.stdout)
+        binary.unlink()
+    print(None)
