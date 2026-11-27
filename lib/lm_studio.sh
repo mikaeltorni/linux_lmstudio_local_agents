@@ -596,7 +596,17 @@ install_lmstudio_core() {
 ###############################################################################
 
 # detect_lm_studio_app - true when the LM Studio app is installed under /opt.
-detect_lm_studio_app() { test -x /opt/lm-studio/lm-studio || test -f /opt/lm-studio/AppRun; }
+# Detect the published executable at the same location as the app installer.
+# Parameters: none. Returns: zero when an executable is available, otherwise one.
+detect_lm_studio_app() {
+  printf 'parameters=none\n' >&2
+  local install_dir="${LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio}" status=1
+  if [ -x "$install_dir/lm-studio" ] || [ -x "$install_dir/AppRun" ]; then
+    status=0
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
 
 # Check the target user's LM Studio model listing.
 # Parameters: none.
