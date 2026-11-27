@@ -43,6 +43,10 @@ OpenAI-compatible server as a systemd user service, and manages a registry of lo
 interactive installer for choosing which models to install, which stays loaded,
 and which the active "main" model switches to.
 
+A root-assisted install publishes the shared AppImage for desktop users and
+runs the official llmster installer as the target desktop user. The core
+reports a failed llmster installation before configuring its serving service.
+
 This subsystem used to live inside
 `agent_command_center`; it
 now lives here as the single source of truth for local model serving. Agent
