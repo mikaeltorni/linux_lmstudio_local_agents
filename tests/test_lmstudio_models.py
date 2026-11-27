@@ -465,11 +465,22 @@ def test_hugging_face_repository_url_can_use_lm_studio_default_quantization():
 
 
 def test_exact_hugging_face_gguf_file_keeps_resumable_direct_download():
-    profile = lm.custom_profile_from_source(
-        "https://huggingface.co/acme/model-GGUF/resolve/main/model-Q4_K_M.gguf"
-    )
+    """Put direct GGUF downloads where LM Studio indexes repository weights.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    url = "https://huggingface.co/acme/model-GGUF/resolve/main/model-Q4_K_M.gguf"
+    profile = lm.custom_profile_from_source(url)
     assert profile["download_url"].endswith("model-Q4_K_M.gguf")
     assert "download_source" not in profile
+    assert profile["model_path"] == "acme/model-GGUF/model-Q4_K_M.gguf"
+    assert lm.normalize_custom_profile({"name": "Fixture", "download_url": url})["model_path"] == profile["model_path"]
+    assert lm.normalize_custom_profile({
+        "name": "Fixture", "download_url": url, "model_path": "owner/custom/model.gguf"
+    })["model_path"] == "owner/custom/model.gguf"
+    print(None)
 
 
 def test_grouped_env_selection_replaces_startup_peer_but_ungrouped_is_additive(registry):

@@ -514,34 +514,41 @@ CUSTOM_PROFILE_DEFAULTS = {
 }
 
 
-def normalize_custom_profile(spec: dict) -> dict:
-    """Turn user-entered fields into a complete model profile.
+def indexed_hugging_face_path(url) -> str | None:
+    """Map a parsed Hugging Face GGUF URL to LM Studio's repository layout.
 
-    A custom model only requires a name/id, a ``model_key`` (the id ``lms load``
-    uses), and a ``download_url``. Everything else is derived or defaulted so the
-    profile behaves exactly like a shipped one (switch variable, command alias,
-    download path, serving flags).
-
-    Args:
-        spec: Partial profile with at least ``id`` (or ``name``) and
-            ``model_key``. ``download_url`` is required to actually download.
-
-    Returns:
-        dict: A fully populated profile, marked ``default_install`` (a user who
-        types a model in wants it installed). Keep-on/main flags are decided by
-        :func:`apply_install_selection`.
-
-    Raises:
-        ValueError: When no id/name or model_key can be determined.
+    Parameters: url - parsed and validated model download URL.
+    Returns: the indexed relative model path, or None for other layouts.
     """
+    print(f"url_host={url.hostname}, url_path_chars={len(url.path)}", file=sys.stderr)
+    owners = {"huggingface.co", "www.huggingface.co"}
+    parts = url.path.lstrip("/").split("/")
+    result = None
+    if url.hostname in owners and len(parts) >= 5 and parts[2] == "resolve":
+        owner, repo = parts[:2]
+        filename = parts[-1]
+        segment = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+        if segment.fullmatch(owner) and segment.fullmatch(repo) and filename.lower().endswith(".gguf"):
+            result = f"{owner}/{repo}/{filename}"
+    print(result, file=sys.stderr)
+    return result
+
+
+def normalize_custom_profile(spec: dict) -> dict:
+    """Fill in the download path, switch variable and serving defaults.
+
+    Parameters: spec - partial model configuration including an id or name.
+    Returns: a complete custom model profile selected for installation.
+    """
+    print(f"spec_fields={tuple(spec)}", file=sys.stderr)
     raw_id = spec.get("id") or spec.get("name") or ""
     model_id = slugify_id(raw_id)
     if not model_id:
         raise ValueError("a custom model needs a name")
     model_key = (spec.get("model_key") or "").strip() or model_id
     download_url = (spec.get("download_url") or "").strip()
-    if download_url:
-        parsed_url = urlparse(download_url)
+    parsed_url = urlparse(download_url) if download_url else None
+    if parsed_url is not None:
         if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
             raise ValueError("custom model download URL must be an HTTP(S) URL")
     sha256 = str(spec.get("sha256") or "").strip()
@@ -549,10 +556,12 @@ def normalize_custom_profile(spec: dict) -> dict:
         raise ValueError("custom model sha256 must contain exactly 64 hexadecimal characters")
     model_path = (spec.get("model_path") or "").strip()
     if not model_path:
-        if download_url:
+        if parsed_url is not None:
+            model_path = indexed_hugging_face_path(parsed_url)
+        if not model_path and download_url:
             base = download_url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
             model_path = f"{model_id}/{base}" if base else f"{model_id}.gguf"
-        else:
+        elif not model_path:
             model_path = f"{model_id}.gguf"
 
     if "switch_env_var" in spec:
@@ -584,6 +593,7 @@ def normalize_custom_profile(spec: dict) -> dict:
             profile[key] = spec[key]
     if sha256:
         profile["sha256"] = sha256.lower()
+    print(f"model_path={profile['model_path']}", file=sys.stderr)
     return profile
 
 
