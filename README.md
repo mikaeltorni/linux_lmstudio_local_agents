@@ -178,6 +178,10 @@ Consumer installers add custom profiles non-interactively with
 `LMSTUDIO_CUSTOM_MODEL_ROLE=main|keep-on`. A keep-on autocomplete profile may
 set the switch variable to an empty string.
 
+Direct Hugging Face weights use the `owner/repo/file.gguf` folder layout that
+LM Studio indexes. Re-select a custom model installed with an older version to
+update its catalog path. The existing weight stays on disk.
+
 ## Tooling
 
 - `lmstudio-model <id>\|--restore` — switch the active GPU-resident model and
