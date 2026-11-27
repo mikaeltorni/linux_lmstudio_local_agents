@@ -74,8 +74,11 @@ lmla_models_cli() {
   printf '%s\n' "$LMLA_DIR/target/release/lmstudio-models"
 }
 
-# install_lm_studio_app — install the LM Studio application (root only).
+# Install or repair access to the shared LM Studio application.
+# Parameters: none.
+# Returns: zero on success or user-mode deferral, nonzero on installation failure.
 install_lm_studio_app() {
+  printf 'parameters=none\n' >&2
   local version="${LM_STUDIO_VERSION:-0.4.21-2}"
   local install_dir="${LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio}"
   local wrapper_path="${LMSTUDIO_APP_WRAPPER_PATH:-/usr/local/bin/lm-studio}"
@@ -83,17 +86,23 @@ install_lm_studio_app() {
   if [ -f "$installed_version_file" ] \
     && [ "$(cat "$installed_version_file")" = "$version" ] \
     && { test -x "$install_dir/lm-studio" || test -x "$install_dir/AppRun"; }; then
+    if [ "$(id -u)" -eq 0 ] && ! chmod 0755 "$install_dir"; then
+      printf '1\n' >&2
+      return 1
+    fi
+    printf '0\n' >&2
     return 0
   fi
   if [ "$(id -u)" -ne 0 ]; then
     note_sudo_required "install LM Studio to /opt/lm-studio and /usr/local/bin/lm-studio"
+    printf '0\n' >&2
     return 0
   fi
 
   msg "Installing LM Studio (${version})"
   apt_install curl unzip wget xdg-utils nodejs
   local tmpdir
-  tmpdir="$(mktemp -d)"
+  tmpdir="$(mktemp -d)" || { printf '1\n' >&2; return 1; }
   local url_arch="x64"
   [ "$(dpkg --print-architecture)" = "arm64" ] && url_arch="aarch64"
   local url="https://installers.lmstudio.ai/linux/${url_arch}/${version}/LM-Studio-${version}-${url_arch}.AppImage"
@@ -117,7 +126,11 @@ install_lm_studio_app() {
   local previous="${install_dir}.previous.$$"
   rm -rf "$staging" "$previous"
   mkdir -p "$staging" "$(dirname "$wrapper_path")"
-  cp -a "$extracted/." "$staging/"
+  if ! cp -a "$extracted/." "$staging/" || ! chmod 0755 "$staging"; then
+    rm -rf "$tmpdir" "$staging"
+    printf '1\n' >&2
+    return 1
+  fi
   if ! test -x "$staging/lm-studio" && ! test -x "$staging/AppRun"; then
     msg "LM Studio extraction is missing an executable entry point"
     rm -rf "$tmpdir" "$staging"
@@ -144,6 +157,7 @@ EOF
   chmod +x "$wrapper_path"
   rm -rf "$tmpdir"
   msg "LM Studio installed to $install_dir"
+  printf '0\n' >&2
 }
 
 # lmla_lms_works — true only when the target user's headless CLI can execute.
@@ -157,39 +171,45 @@ lmla_lms_works() {
 # The official installer verifies the downloaded daemon archive's SHA-512 and
 # is downloaded to a file first so a network error can never be piped into a
 # shell. PATH edits are disabled because this repository owns its own wrapper.
-install_lmstudio_daemon() {
+# Parameters: none.
+# Returns: zero when the target user's CLI works, nonzero on failure.
+install_lmstudio_daemon() (
+  printf 'parameters=none\n' >&2
   if lmla_lms_works; then
+    printf '0\n' >&2
     return 0
   fi
 
   msg "Installing LM Studio headless daemon and lms CLI"
-  need_cmd curl
+  need_cmd curl || { printf '1\n' >&2; return 1; }
   local installer_url="${LMSTUDIO_DAEMON_INSTALLER_URL:-https://lmstudio.ai/install.sh}"
   local tmpdir installer
-  tmpdir="$(mktemp -d)"
+  tmpdir="$(run_as_target env TMPDIR="${TMPDIR:-/tmp}" mktemp -d)" || { printf '1\n' >&2; return 1; }
+  trap 'run_as_target rm -rf -- "$tmpdir"' EXIT
   installer="$tmpdir/install-llmster.sh"
-  if ! curl -fsSL "$installer_url" -o "$installer"; then
+  if ! run_as_target curl -fsSL "$installer_url" -o "$installer"; then
     msg "Could not download the official LM Studio daemon installer"
-    rm -rf "$tmpdir"
+    printf '1\n' >&2
     return 1
   fi
-  chmod 0755 "$installer"
   if ! run_as_target env \
     HOME="$TARGET_HOME" \
+    TMPDIR="${TMPDIR:-/tmp}" \
     LMS_NO_MODIFY_PATH=1 \
     LMS_PRINT_QUIET=1 \
     sh "$installer" --no-modify-path --quiet; then
     msg "LM Studio headless daemon installation failed"
-    rm -rf "$tmpdir"
+    printf '1\n' >&2
     return 1
   fi
-  rm -rf "$tmpdir"
 
   if ! lmla_lms_works; then
     msg "LM Studio installer completed without a working lms CLI"
+    printf '1\n' >&2
     return 1
   fi
-}
+  printf '0\n' >&2
+)
 
 # lmla_install_assets — copy the defaults, boot script, and the Python tools to
 # the target user's config + ~/.local/bin (idempotent). The model registry is
@@ -559,13 +579,16 @@ EOF
 # and configure_serving rewrites serve.env/the unit in place while preserving
 # an existing model catalog.
 #
+# Parameters: none.
 # Returns: 0 on success. A non-zero return is fatal — component_main returns 2
 # and installs no components rather than layering them on a broken core.
 install_lmstudio_core() {
+  printf 'parameters=none\n' >&2
   msg "Installing LM Studio core (app + CLI, shared assets, serve user service)"
-  install_lm_studio_app
-  install_lmstudio_daemon
-  configure_serving
+  local status=0
+  install_lm_studio_app && install_lmstudio_daemon && configure_serving || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 ###############################################################################
