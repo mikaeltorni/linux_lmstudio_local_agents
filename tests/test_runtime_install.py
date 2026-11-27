@@ -152,6 +152,9 @@ test "$1" = --appimage-extract
 mkdir -m 0700 squashfs-root
 printf '#!/bin/sh\nexit 0\n' > squashfs-root/lm-studio
 chmod 0755 squashfs-root/lm-studio
+mkdir -m 0700 squashfs-root/resources
+printf 'nested public resource' > squashfs-root/resources/app.asar
+chmod 0600 squashfs-root/resources/app.asar
 """,
         encoding="utf-8",
     )
@@ -161,8 +164,7 @@ chmod 0755 squashfs-root/lm-studio
     (install_dir / "stale").write_text("old", encoding="utf-8")
     wrapper = tmp_path / "bin" / "lm-studio"
 
-    result = run_bash(
-        f"""
+    script = f"""
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 TARGET_USER=$(id -un)
@@ -183,9 +185,8 @@ curl() {{
   cp "$FAKE_APPIMAGE" "$output"
 }}
 install_lm_studio_app
-""",
-        tmp_path,
-    )
+"""
+    result = run_bash(script, tmp_path)
 
     assert result.returncode == 0, result.stderr
     assert (install_dir / "lm-studio").is_file()
@@ -196,6 +197,19 @@ install_lm_studio_app
     )
     assert wrapper.is_file()
     assert not (tmp_path / "squashfs-root").exists()
+    resources = install_dir / "resources"
+    app = resources / "app.asar"
+    assert stat.S_IMODE(resources.stat().st_mode) == 0o755
+    assert stat.S_IMODE(app.stat().st_mode) == 0o644
+
+    resources.chmod(0o700)
+    app.chmod(0o600)
+    fake_appimage.unlink()
+    result = run_bash(script, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert stat.S_IMODE(resources.stat().st_mode) == 0o755
+    assert stat.S_IMODE(app.stat().st_mode) == 0o644
+    assert app.read_text() == "nested public resource"
     print(None)
 
 
