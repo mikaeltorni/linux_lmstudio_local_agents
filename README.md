@@ -44,8 +44,11 @@ interactive installer for choosing which models to install, which stays loaded,
 and which the active "main" model switches to.
 
 A root-assisted install publishes the shared AppImage for desktop users and
-runs the official llmster installer as the target desktop user. The core
-reports a failed llmster installation before configuring its serving service.
+runs the official llmster installer as the target desktop user. The root
+installer makes the full extracted app tree readable and traversable, including
+the resources needed by the GUI. Set `LMSTUDIO_APP_INSTALL_DIR` to place the
+app on another volume, and use the same value with `bash install.sh --detect`.
+The core reports a failed llmster installation before configuring serving.
 
 This subsystem used to live inside
 `agent_command_center`; it
