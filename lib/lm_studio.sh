@@ -598,11 +598,18 @@ install_lmstudio_core() {
 # detect_lm_studio_app - true when the LM Studio app is installed under /opt.
 detect_lm_studio_app() { test -x /opt/lm-studio/lm-studio || test -f /opt/lm-studio/AppRun; }
 
-# detect_models - true when the user's model registry/assets are installed.
-# detect_models - true when the LM Studio CLI (lms) is available and can list models.
+# Check the target user's LM Studio model listing.
+# Parameters: none.
+# Returns: zero if the installed vendor CLI can list models, otherwise nonzero.
 detect_models() {
-  # Require working LM Studio CLI for model detection
-  command -v lms >/dev/null 2>&1 && lms ls --json >/dev/null 2>&1
+  printf 'parameters=none\n' >&2
+  local cli="$TARGET_HOME/.lmstudio/bin/lms" status=0
+  if [ ! -x "$cli" ]; then
+    cli="$(command -v lms)" || { printf '1\n' >&2; return 1; }
+  fi
+  run_as_target timeout 15 "$cli" ls --json >/dev/null 2>&1 || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # detect_serve - true when the lmstudio-serve user service unit is installed.

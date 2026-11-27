@@ -11,6 +11,40 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "lm_studio.sh"
 
 
+def test_detect_finds_installed_cli_without_a_path_export(tmp_path):
+    """Detect the target user's LM Studio CLI from a fresh shell.
+
+    Parameters: tmp_path - isolated target home and account lookup command.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    cli = home / ".lmstudio/bin/lms"
+    cli.parent.mkdir(parents=True)
+    cli.write_text('#!/bin/sh\ntest "$1 $2" = "ls --json" || exit 2\nprintf "[]\\n"\n')
+    cli.chmod(0o755)
+    getent = tmp_path / "getent"
+    getent.write_text('#!/bin/sh\nprintf "%s:x:1000:1000::%s:/bin/bash\\n" "$2" "$TARGET_TEST_HOME"\n')
+    getent.chmod(0o755)
+    environment = {
+        "HOME": str(tmp_path / "invoker"),
+        "TARGET_TEST_HOME": str(home),
+        "USER": subprocess.check_output(["id", "-un"], text=True).strip(),
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+    }
+    result = subprocess.run(
+        ["bash", str(ROOT / "install.sh"), "--detect"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "models\tinstalled" in result.stdout.splitlines()
+    print(None)
+
+
 def run_bash(script: str, home: Path) -> subprocess.CompletedProcess[str]:
     """Run an isolated Bash installer probe."""
     return subprocess.run(
