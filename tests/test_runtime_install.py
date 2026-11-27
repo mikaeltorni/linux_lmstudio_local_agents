@@ -2,6 +2,7 @@
 """Regression tests for installing the LM Studio app and headless daemon."""
 
 import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -103,13 +104,18 @@ def test_app_install_is_isolatable_and_validates_extraction_before_success():
 
 
 def test_app_install_extracts_in_tempdir_and_publishes_valid_tree(tmp_path):
-    """A successful fake AppImage replaces the app only after validation."""
+    """Publish an extracted AppImage with a directory the desktop user can traverse.
+
+    Parameters: tmp_path - isolated installed and staged application trees.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     fake_appimage = tmp_path / "fake.AppImage"
     fake_appimage.write_text(
         """#!/bin/sh
 set -eu
 test "$1" = --appimage-extract
-mkdir -p squashfs-root
+mkdir -m 0700 squashfs-root
 printf '#!/bin/sh\nexit 0\n' > squashfs-root/lm-studio
 chmod 0755 squashfs-root/lm-studio
 """,
@@ -149,12 +155,73 @@ install_lm_studio_app
 
     assert result.returncode == 0, result.stderr
     assert (install_dir / "lm-studio").is_file()
+    assert stat.S_IMODE(install_dir.stat().st_mode) == 0o755
     assert not (install_dir / "stale").exists()
     assert (install_dir / ".lmstudio-local-agents-version").read_text().strip() == (
         "0.4.21-2"
     )
     assert wrapper.is_file()
     assert not (tmp_path / "squashfs-root").exists()
+    print(None)
+
+
+def test_daemon_creates_its_private_workspace_as_target_user(tmp_path):
+    """Require the same desktop user to create and execute the vendor installer.
+
+    Parameters: tmp_path - isolated user home and simulated installer identity.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    result = run_bash(
+        f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+source {str(LIBRARY)!r}
+msg() {{ :; }}
+need_cmd() {{ :; }}
+lmla_lms_works() {{ test -f "$TARGET_HOME/installed"; }}
+mktemp() {{ printf 'Installer created workspace before delegating\\n' >&2; return 41; }}
+run_as_target() {{
+  case " $* " in
+    *" mktemp "*) command "$@" ;;
+    *" curl "*)
+      local destination="${{@: -1}}"
+      printf '#!/bin/sh\\n: > "$HOME/installed"\\n' > "$destination"
+      ;;
+    *) command "$@" ;;
+  esac
+}}
+install_lmstudio_daemon
+""",
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "installed").is_file()
+    print(None)
+
+
+def test_core_reports_failed_daemon_without_configuring_serving(tmp_path):
+    """Propagate an installer failure even when the core is in a guard.
+
+    Parameters: tmp_path - isolated installer markers.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    result = run_bash(
+        f"""
+set -euo pipefail
+source {str(LIBRARY)!r}
+msg() {{ :; }}
+install_lm_studio_app() {{ return 0; }}
+install_lmstudio_daemon() {{ return 41; }}
+configure_serving() {{ touch "$HOME/served"; }}
+if install_lmstudio_core; then exit 0; else exit "$?"; fi
+""",
+        tmp_path,
+    )
+    assert result.returncode == 41, result.stderr
+    assert not (tmp_path / "served").exists()
+    print(None)
 
 
 def test_default_app_version_tracks_current_stable_linux_release():
