@@ -74,7 +74,7 @@ lmla_models_cli() {
   printf '%s\n' "$LMLA_DIR/target/release/lmstudio-models"
 }
 
-# Install or repair access to the shared LM Studio application.
+# Install or repair desktop-user access to the shared LM Studio application tree.
 # Parameters: none.
 # Returns: zero on success or user-mode deferral, nonzero on installation failure.
 install_lm_studio_app() {
@@ -86,7 +86,7 @@ install_lm_studio_app() {
   if [ -f "$installed_version_file" ] \
     && [ "$(cat "$installed_version_file")" = "$version" ] \
     && { test -x "$install_dir/lm-studio" || test -x "$install_dir/AppRun"; }; then
-    if [ "$(id -u)" -eq 0 ] && ! chmod 0755 "$install_dir"; then
+    if [ "$(id -u)" -eq 0 ] && ! chmod -R a+rX -- "$install_dir"; then
       printf '1\n' >&2
       return 1
     fi
@@ -126,7 +126,7 @@ install_lm_studio_app() {
   local previous="${install_dir}.previous.$$"
   rm -rf "$staging" "$previous"
   mkdir -p "$staging" "$(dirname "$wrapper_path")"
-  if ! cp -a "$extracted/." "$staging/" || ! chmod 0755 "$staging"; then
+  if ! cp -a "$extracted/." "$staging/" || ! chmod -R a+rX -- "$staging"; then
     rm -rf "$tmpdir" "$staging"
     printf '1\n' >&2
     return 1
