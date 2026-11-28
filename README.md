@@ -211,6 +211,9 @@ bash install.sh --reconfigure a,b   # re-apply (idempotent) these component ids
 bash install.sh --uninstall a,b     # uninstall these component ids
 ```
 
+The `models` row is installed once LM Studio indexes at least one local model.
+During a background download it can still report absent.
+
 In the interactive menu (run `bash install.sh` on a terminal, or via the master
 installer), already-installed components show a green `✓`. Select one with
 **space** to **reconfigure** it (`~`), press **`u`** to mark it for **uninstall**
