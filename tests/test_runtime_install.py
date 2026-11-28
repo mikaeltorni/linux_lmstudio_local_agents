@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for installing the LM Studio app and headless daemon."""
 
+import json
 import os
 import stat
 import subprocess
@@ -12,7 +13,7 @@ LIBRARY = ROOT / "lib" / "lm_studio.sh"
 
 
 def test_detect_finds_installed_cli_without_a_path_export(tmp_path):
-    """Detect the target user's LM Studio CLI from a fresh shell.
+    """Detect installed models through the target user's CLI from a fresh shell.
 
     Parameters: tmp_path - isolated target home and account lookup command.
     Returns: None.
@@ -21,7 +22,10 @@ def test_detect_finds_installed_cli_without_a_path_export(tmp_path):
     home = tmp_path / "home"
     cli = home / ".lmstudio/bin/lms"
     cli.parent.mkdir(parents=True)
-    cli.write_text('#!/bin/sh\ntest "$1 $2" = "ls --json" || exit 2\nprintf "[]\\n"\n')
+    cli.write_text(
+        '#!/bin/sh\ntest "$1 $2" = "ls --json" || exit 2\n'
+        'printf "%s\\n" "$LMS_LIST_JSON"\nexit "$LMS_LIST_STATUS"\n'
+    )
     cli.chmod(0o755)
     getent = tmp_path / "getent"
     getent.write_text('#!/bin/sh\nprintf "%s:x:1000:1000::%s:/bin/bash\\n" "$2" "$TARGET_TEST_HOME"\n')
@@ -32,16 +36,26 @@ def test_detect_finds_installed_cli_without_a_path_export(tmp_path):
         "USER": subprocess.check_output(["id", "-un"], text=True).strip(),
         "PATH": f"{tmp_path}:/usr/bin:/bin",
     }
-    result = subprocess.run(
-        ["bash", str(ROOT / "install.sh"), "--detect"],
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
+    local_model = {"modelKey": "example/model", "path": "example/model/example.gguf"}
+    cases = (
+        (json.dumps([local_model]), "0", "installed"),
+        ("[]", "0", "absent"),
+        ("not JSON", "0", "absent"),
+        (json.dumps({"data": [local_model]}), "0", "absent"),
+        (json.dumps([{"modelKey": ""}, None]), "0", "absent"),
+        (json.dumps([local_model]), "2", "absent"),
     )
-    assert result.returncode == 0, result.stderr
-    assert "models\tinstalled" in result.stdout.splitlines()
+    for listing, exit_status, expected in cases:
+        result = subprocess.run(
+            ["bash", str(ROOT / "install.sh"), "--detect"],
+            env=dict(environment, LMS_LIST_JSON=listing, LMS_LIST_STATUS=exit_status),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert f"models\t{expected}" in result.stdout.splitlines(), (listing, exit_status, result.stdout)
     print(None)
 
 

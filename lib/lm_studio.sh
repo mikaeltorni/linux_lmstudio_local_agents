@@ -608,16 +608,31 @@ detect_lm_studio_app() {
   return "$status"
 }
 
-# Check the target user's LM Studio model listing.
+# Inspect the local model catalog returned by the target user's LM Studio CLI.
 # Parameters: none.
-# Returns: zero if the installed vendor CLI can list models, otherwise nonzero.
+# Returns: zero if the catalog contains an installed model, otherwise nonzero.
 detect_models() {
   printf 'parameters=none\n' >&2
-  local cli="$TARGET_HOME/.lmstudio/bin/lms" status=0
+  local cli="$TARGET_HOME/.lmstudio/bin/lms" status=0 listing
   if [ ! -x "$cli" ]; then
     cli="$(command -v lms)" || { printf '1\n' >&2; return 1; }
   fi
-  run_as_target timeout 15 "$cli" ls --json >/dev/null 2>&1 || status=$?
+  listing="$(run_as_target timeout 15 "$cli" ls --json 2>/dev/null)" || status=$?
+  if ((status == 0)); then
+    python3 -c '
+import json
+import sys
+
+items = json.load(sys.stdin)
+installed = isinstance(items, list) and any(
+    isinstance(item, dict)
+    and isinstance(item.get("modelKey"), str)
+    and item["modelKey"].strip()
+    for item in items
+)
+sys.exit(0 if installed else 1)
+' <<<"$listing" 2>/dev/null || status=$?
+  fi
   printf '%s\n' "$status" >&2
   return "$status"
 }
