@@ -328,3 +328,52 @@ bash {str(ROOT / "install.sh")!r} --detect
         assert "lm_studio_app\tinstalled" in detected.stdout, (entry, detected.stdout)
         binary.unlink()
     print(None)
+
+
+def test_app_uninstall_respects_configured_path_and_ownership(tmp_path):
+    """Remove only the managed GUI tree and leave unrelated app and model files intact.
+
+    Parameters: tmp_path - isolated app directories, model data and command fixtures.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    managed = tmp_path / "managed LM Studio"
+    unowned = tmp_path / "unowned"
+    link = tmp_path / "symlink"
+    models = tmp_path / ".lmstudio/models"
+    for directory in (managed, unowned, models):
+        directory.mkdir(parents=True)
+    binary = managed / "lm-studio"
+    binary.write_text("#!/bin/sh\nexit 0\n")
+    binary.chmod(0o755)
+    (managed / ".lmstudio-local-agents-version").write_text("fixture\n")
+    (unowned / "keep").write_text("keep app\n")
+    (models / "keep.gguf").write_text("keep weights\n")
+    link.symlink_to(managed, target_is_directory=True)
+    script = f"""
+export USER="$(id -un)"
+unset SUDO_USER
+export TEST_APP_FIXTURE={str(tmp_path)!r}
+getent() {{ printf '%s:x:1000:1000::%s:/bin/bash\\n' "$USER" "$HOME"; }}
+id() {{ if [ "$*" = -u ]; then printf '0\\n'; else command id "$@"; fi; }}
+rm() {{
+  case "${{@: -1}}" in
+    "$TEST_APP_FIXTURE"/*) command rm "$@" ;;
+    *) printf 'Unexpected removal target: %s\\n' "${{@: -1}}" >&2; return 98 ;;
+  esac
+}}
+export -f getent id rm
+bash {str(ROOT / "install.sh")!r} --uninstall lm_studio_app
+"""
+    for path, expected in ((link, True), (unowned, True), (managed, False), (managed, False)):
+        result = run_bash(f"export LMSTUDIO_APP_INSTALL_DIR={str(path)!r}\n{script}", tmp_path)
+        assert (result.returncode != 0) == expected, (path, result.stdout, result.stderr)
+        if expected:
+            assert "Refusing to remove" in result.stdout + result.stderr, result.stderr
+            assert binary.is_file()
+        else:
+            assert not managed.exists()
+        assert (unowned / "keep").read_text() == "keep app\n"
+        assert (models / "keep.gguf").read_text() == "keep weights\n"
+        assert link.is_symlink()
+    print(None)
