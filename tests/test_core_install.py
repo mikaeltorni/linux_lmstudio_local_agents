@@ -54,6 +54,11 @@ def test_standalone_configuration_uses_user_cargo_cache(tmp_path):
 PROBE = r"""
 set -euo pipefail
 SCRIPT_DIR="$1"; MARKER="$2"; shift 2
+TARGET_USER="$(id -un)"
+TARGET_HOME="$HOME"
+RUNTIME_DIR="$TARGET_HOME/runtime"
+USER_BUS="unix:path=$RUNTIME_DIR/bus"
+DISPLAY_VAL=""
 log() { :; }
 source "$ISC_FUNCTIONS_DIR/component_loader.sh"
 isc_load_helpers
@@ -100,11 +105,19 @@ def test_core_installs_even_when_nothing_is_selected(tmp_path):
 
 
 def test_core_runs_before_any_component(tmp_path):
-    """The core must be first so no component layers onto a missing LM Studio."""
+    """Check core ordering and receipt creation for a selected component.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None after the recorded order and receipt are verified.
+    """
+    print(f"tmp_path={tmp_path}")
     ran = run_probe(tmp_path, "--default")
 
     assert ran[0] == "core", ran
     assert "app" in ran, ran
+    receipt = tmp_path / ".local/state/isc/receipts/linux_lmstudio_local_agents/lm_studio_app"
+    assert receipt.is_file()
+    print(None)
 
 
 def test_serving_is_not_a_deselectable_component():
