@@ -645,15 +645,31 @@ detect_serve() {
   [ -f "$TARGET_HOME/.config/systemd/user/$service_name" ]
 }
 
-# uninstall_lm_studio_app - remove the system-wide LM Studio install (root). The
-# CLI and model weights under the user's home are left to the models component.
+# Remove the installer-owned LM Studio GUI tree.
+# Parameters: none; LMSTUDIO_APP_INSTALL_DIR identifies the installed app directory.
+# Returns: zero on removal, absence or sudo deferral; nonzero when unsafe or unsuccessful.
 uninstall_lm_studio_app() {
-  if ! is_root; then
-    note_sudo_required "rm -rf /opt/lm-studio (LM Studio app uninstall)"
+  printf 'parameters=none\n' >&2
+  local install_dir="${LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio}" status=0
+  local marker="$install_dir/.lmstudio-local-agents-version"
+  if [ ! -e "$install_dir" ] && [ ! -L "$install_dir" ]; then
+    printf '0\n' >&2
     return 0
   fi
-  msg "Removing LM Studio app from /opt/lm-studio"
-  rm -rf /opt/lm-studio
+  if [ -L "${install_dir%/}" ] || [ ! -f "$marker" ] || [ -L "$marker" ]; then
+    log error "Refusing to remove an unmanaged LM Studio app directory: $install_dir"
+    printf '1\n' >&2
+    return 1
+  fi
+  if ! is_root; then
+    note_sudo_required "remove LM Studio app directory $install_dir"
+    printf '0\n' >&2
+    return 0
+  fi
+  msg "Removing LM Studio app from $install_dir"
+  rm -rf -- "$install_dir" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # lmla_shared_assets_in_use - report whether a component other than `models`
