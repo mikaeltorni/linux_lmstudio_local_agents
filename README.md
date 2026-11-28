@@ -211,6 +211,11 @@ bash install.sh --reconfigure a,b   # re-apply (idempotent) these component ids
 bash install.sh --uninstall a,b     # uninstall these component ids
 ```
 
+To remove the GUI, run `sudo bash install.sh --uninstall lm_studio_app`.
+If you installed the app at a custom location, pass the same
+`LMSTUDIO_APP_INSTALL_DIR` to the uninstall command. The installer removes
+its marked app directory and keeps model weights and the headless service.
+
 The `models` row is installed once LM Studio indexes at least one local model.
 During a background download it can still report absent.
 
