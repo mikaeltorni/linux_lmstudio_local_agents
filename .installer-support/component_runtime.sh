@@ -155,33 +155,52 @@ _isc_receipt_dir() {
   printf '%s/%s' "$base" "${ISC_REPO_NAME:-installer}"
 }
 
-# Record that component id $1 is installed by writing its receipt file.
-#
-# Failures are non-fatal: a missing receipt only degrades detection to whatever
-# the component's detect function reports, so installation must never abort here.
-#
-# Arguments:
-#   $1 - component id to mark installed.
-_isc_mark_installed() {
-  local id="$1" dir
-  dir="$(_isc_receipt_dir)"
-  if mkdir -p "$dir" 2>/dev/null; then
-    printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" >"$dir/$id" 2>/dev/null || true
-    isc_log_debug "wrote install receipt for '$id' in $dir"
+# Use desktop-user ownership for default state and caller ownership for overrides.
+# Parameters: $@ - receipt filesystem command and its arguments.
+# Returns: status of the requested command.
+_isc_receipt_command() {
+  printf 'command=%s\n' "$*" >&2
+  local status=0
+  if [[ -z "${ISC_RECEIPT_DIR:-}" ]] && declare -F run_as_target >/dev/null; then
+    run_as_target "$@" || status=$?
   else
-    isc_log_warn "could not create receipt dir $dir for '$id' (detection degraded)"
+    "$@" || status=$?
   fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
-# Remove the install receipt for component id $1 (used on uninstall).
-#
-# Arguments:
-#   $1 - component id whose receipt should be cleared.
-_isc_clear_receipt() {
+# Record that a successful component is installed.
+# Parameters: $1 - component ID.
+# Returns: zero, with a warning if the receipt could not be written.
+_isc_mark_installed() {
+  printf 'id=%s\n' "$1" >&2
   local id="$1" dir
   dir="$(_isc_receipt_dir)"
-  rm -f "$dir/$id" 2>/dev/null || true
-  isc_log_debug "cleared install receipt for '$id'"
+  if _isc_receipt_command mkdir -p -- "$dir" &&
+    date -u +%Y-%m-%dT%H:%M:%SZ | _isc_receipt_command tee -- "$dir/$id" >/dev/null; then
+    isc_log_debug "wrote install receipt for '$id' in $dir"
+  else
+    isc_log_warn "could not write receipt in $dir for '$id' (detection degraded)"
+  fi
+  printf '0\n' >&2
+  return 0
+}
+
+# Remove the receipt after its component is uninstalled.
+# Parameters: $1 - component ID.
+# Returns: zero, with a warning if the receipt could not be removed.
+_isc_clear_receipt() {
+  printf 'id=%s\n' "$1" >&2
+  local id="$1" dir
+  dir="$(_isc_receipt_dir)"
+  if _isc_receipt_command rm -f -- "$dir/$id"; then
+    isc_log_debug "cleared install receipt for '$id'"
+  else
+    isc_log_warn "could not remove receipt in $dir for '$id'"
+  fi
+  printf '0\n' >&2
+  return 0
 }
 
 # Classify live installation state without leaking detector diagnostics into query data.
