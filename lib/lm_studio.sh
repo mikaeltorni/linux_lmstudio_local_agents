@@ -425,15 +425,19 @@ EOF
   enable_systemd_service "$service" || log "warn" "enabling $service failed, continuing."
 }
 
-# lmla_start_background_model_download — set up and kick off the background
-# download without waiting for it. The service resumes on every login until the
-# selected models exist, so the installer never blocks on a multi-GB transfer.
+# Reload the updated catalog in a background download pass. Partial files
+# let a restarted job resume an interrupted transfer.
+# Parameters: none.
+# Returns: zero after requesting the download and reporting its status.
 lmla_start_background_model_download() {
+  printf 'parameters=none\n' >&2
   local service="${LMSTUDIO_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
   lmla_install_model_download_service
-  run_as_target systemctl --user start --no-block "$service" 2>/dev/null \
-    || log "warn" "could not start $service now; it will run on the next login."
+  run_as_target systemctl --user restart --no-block "$service" 2>/dev/null \
+    || log "warn" "could not restart $service now; it will run on the next login."
   msg "Selected models download in the background (resumes on each login until complete)."
+  printf '0\n' >&2
+  return 0
 }
 
 # lmla_install_switch_commands — generate a small command per model that switches

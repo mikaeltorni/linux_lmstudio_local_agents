@@ -347,6 +347,32 @@ def test_downloads_run_in_background_not_inline(tmp_path):
     assert not [p for p in fetched if p.is_file()], f"unexpected inline download: {fetched}"
 
 
+def test_updated_model_selection_restarts_running_download(tmp_path):
+    """Verify that updating the model catalog queues a fresh download pass.
+
+    Parameters: tmp_path - isolated installer home and command trace.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    trace = tmp_path / "download-unit-calls"
+    mock = (
+        'systemctl() { if [[ "$*" == *"lmstudio-model-download.service" ]]; then '
+        f'printf "%s\\n" "$*" >> "{trace}"; fi; }}'
+    )
+    for selection in ("vibethinker", "vibethinker qwen3.8-27b"):
+        process = _run(
+            tmp_path,
+            f'{mock}\nexport LMSTUDIO_INSTALL_MODELS="{selection}" LMSTUDIO_DOWNLOAD_MODELS=1',
+            call="install_models",
+        )
+        assert process.returncode == 0, process.stderr
+    assert trace.read_text(encoding="utf-8").splitlines() == [
+        "--user restart --no-block lmstudio-model-download.service",
+        "--user restart --no-block lmstudio-model-download.service",
+    ]
+    print(None)
+
+
 def test_sync_override_downloads_inline(tmp_path):
     """LMSTUDIO_DOWNLOAD_MODELS_SYNC=1 forces the blocking inline path (no service)."""
     proc = _run(
