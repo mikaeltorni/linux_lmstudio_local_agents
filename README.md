@@ -79,9 +79,11 @@ Your choices are
 written into a customized catalog, so downloads, boot-load, and the per-model
 switch commands all follow exactly what you picked — a model you install but do
 not autostart is downloaded and runtime-switchable yet not loaded at boot. The
-shipped model catalog installs no models by default. Qwen remains available as
-an explicit choice in `models`; its profile stays designated as main when
-selected, but its shipped defaults do not install or load it at startup:
+shipped model catalog installs no models by default. Saving a new selection
+restarts the background downloader so it reads the updated catalog. Partial
+transfers resume from their saved progress. Qwen remains available as an
+explicit choice in `models`. Its profile stays designated as main when
+selected, with download and startup turned off by default.
 
 | Model | Role | Shipped profile defaults |
 |---|---|---|
