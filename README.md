@@ -1,5 +1,7 @@
 # Linux LM Studio Local Agents — LM Studio server installer
 
+This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
+
 [![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_lmstudio_local_agents)](https://github.com/mikaeltorni/linux_lmstudio_local_agents/commits/master)
 [![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_lmstudio_local_agents)](https://github.com/mikaeltorni/linux_lmstudio_local_agents/graphs/commit-activity)
 [![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_lmstudio_local_agents)](https://github.com/mikaeltorni/linux_lmstudio_local_agents/issues)
