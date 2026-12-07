@@ -553,6 +553,7 @@ def test_custom_install_selection_preserves_models_and_applies_role(registry):
             "name": "My Agent",
             "model_key": "my-agent",
             "download_url": "https://example.com/my-agent.gguf",
+            "sha256": "a" * 64,
             "switch_env_var": "USE_MY_AGENT",
         },
         role="main",
@@ -568,6 +569,7 @@ def test_custom_install_selection_preserves_models_and_applies_role(registry):
             "name": "My Autocomplete",
             "model_key": "my-autocomplete",
             "download_url": "https://example.com/my-autocomplete.gguf",
+            "sha256": "b" * 64,
             "switch_env_var": "",
         },
         role="keep-on",
@@ -683,3 +685,62 @@ def test_cli_apply_selection_writes_catalog(registry, tmp_path, capsys):
     installed = [p["id"] for p in out["profiles"] if p["default_install"]]
     assert installed == ["vibethinker"]
     assert lm.default_plan(out).main_id == "vibethinker"
+
+
+def test_custom_selection_refuses_direct_url_without_sha256(registry):
+    """A custom http(s) download URL without a sha256 pin is refused (fail closed).
+
+    Parameters: registry - the shipped catalog fixture.
+    Returns: None.
+    """
+    print(f"registry_profiles={len(registry['profiles'])}")
+    with pytest.raises(ValueError, match="sha256"):
+        lm.custom_install_selection(
+            registry,
+            {
+                "name": "My Agent",
+                "model_key": "my-agent",
+                "download_url": "https://example.com/my-agent.gguf",
+            },
+            role="main",
+        )
+    # A pinned URL is accepted.
+    pinned = lm.custom_install_selection(
+        registry,
+        {
+            "name": "My Agent",
+            "model_key": "my-agent",
+            "download_url": "https://example.com/my-agent.gguf",
+            "sha256": "c" * 64,
+        },
+        role="main",
+    )
+    custom = pinned["custom_profiles"][0]
+    assert custom["sha256"] == "c" * 64
+    # Hugging Face repo URLs (lms get / download_source) keep existing behavior.
+    hf = lm.custom_install_selection(
+        registry,
+        lm.custom_profile_from_source("acme/Tiny-GGUF@Q4_K_M"),
+        role="main",
+    )
+    assert hf["custom_profiles"][0]["download_source"] == "acme/Tiny-GGUF@Q4_K_M"
+    print(None)
+
+
+def test_require_custom_download_sha256_checks_only_direct_urls(registry):
+    """The sha256 requirement applies to http(s) download URLs, not lms sources.
+
+    Parameters: registry - the shipped catalog fixture.
+    Returns: None.
+    """
+    print(f"registry_profiles={len(registry['profiles'])}")
+    lm.require_custom_download_sha256({"id": "x", "download_url": ""})
+    lm.require_custom_download_sha256({"id": "x", "download_source": "acme/m@Q4_K_M"})
+    lm.require_custom_download_sha256(
+        {"id": "x", "download_url": "https://example.com/m.gguf", "sha256": "d" * 64}
+    )
+    with pytest.raises(ValueError, match="LMSTUDIO_CUSTOM_MODEL_SHA256"):
+        lm.require_custom_download_sha256(
+            {"id": "x", "download_url": "http://example.com/m.gguf", "sha256": ""}
+        )
+    print(None)

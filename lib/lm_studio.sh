@@ -17,6 +17,20 @@ LMLA_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LMLA_DIR="$(cd "$LMLA_LIB_DIR/.." && pwd)"
 LMLA_CONFIG_DIR="$LMLA_DIR/configs/lmstudio"
 
+# --- Security pins (plain constants, fail closed) ---------------------------
+# These are assigned unconditionally when this library is sourced, so an empty
+# or hostile environment variable can never weaken or disable verification.
+# sha256 of https://lmstudio.ai/install.sh, the official LM Studio daemon
+# installer that install_lmstudio_daemon downloads and executes.
+LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="f246c6bba95bff7e916efdbfcf99c39742d5b6110b6b92ea9dca9c04af0abf3d"
+# sha256 of the pinned rustup-init 1.29.3 bootstrap binaries per architecture.
+RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"
+RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"
+# sha256 of the pinned LM Studio x64 AppImage for LM_STUDIO_VERSION.
+LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"
+# Daemon (llmster) release the pinned installer must itself pin (APP_VERSION).
+LMSTUDIO_DAEMON_VERSION="0.1.4-1"
+
 # Installed-asset locations on the target user's machine.
 lmla_target_config_dir() { printf '%s\n' "$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio"; }
 lmla_target_catalog() { printf '%s\n' "$(lmla_target_config_dir)/model-profiles.json"; }
@@ -45,11 +59,32 @@ lmla_build_models_cli() {
   build_path="$TARGET_HOME/.cargo/bin:$PATH"
   if ! run_as_target env PATH="$build_path" CARGO_HOME="$TARGET_HOME/.cargo" \
       RUSTUP_HOME="$TARGET_HOME/.rustup" sh -c 'command -v cargo >/dev/null'; then
+    # Pinned rustup-init bootstrap (fail closed): the binary is downloaded to a
+    # file first, its sha256 is verified against the pinned per-arch constant,
+    # and only then is it executed — never fetched and piped into a shell.
+    local rustup_arch="x86_64-unknown-linux-gnu" rustup_sha256="$RUSTUP_INIT_X86_64_SHA256"
+    if [ "$(dpkg --print-architecture 2>/dev/null || true)" = "arm64" ]; then
+      rustup_arch="aarch64-unknown-linux-gnu"
+      rustup_sha256="$RUSTUP_INIT_AARCH64_SHA256"
+    fi
+    if ! [[ "$rustup_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+      msg "No pinned rustup-init sha256 for $rustup_arch; refusing to bootstrap rust unverified"
+      printf '1\n' >&2
+      return 1
+    fi
     bootstrap=$(mktemp)
-    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$bootstrap"
-    chmod 644 "$bootstrap"
+    curl --proto '=https' --tlsv1.2 -fsSL \
+      "https://static.rust-lang.org/rustup/archive/1.29.3/${rustup_arch}/rustup-init" \
+      -o "$bootstrap"
+    chmod 755 "$bootstrap"
+    if ! printf '%s  %s\n' "$rustup_sha256" "$bootstrap" | sha256sum --check --status; then
+      msg "rustup-init sha256 mismatch; refusing to execute the unverified bootstrap"
+      rm -f "$bootstrap"
+      printf '1\n' >&2
+      return 1
+    fi
     if ! run_as_target env CARGO_HOME="$TARGET_HOME/.cargo" RUSTUP_HOME="$TARGET_HOME/.rustup" \
-        sh "$bootstrap" -y --profile minimal --no-modify-path; then
+        "$bootstrap" -y --profile minimal --no-modify-path; then
       rm -f "$bootstrap"
       printf '1\n' >&2
       return 1
@@ -106,8 +141,30 @@ install_lm_studio_app() {
   local url_arch="x64"
   [ "$(dpkg --print-architecture)" = "arm64" ] && url_arch="aarch64"
   local url="https://installers.lmstudio.ai/linux/${url_arch}/${version}/LM-Studio-${version}-${url_arch}.AppImage"
+  # Fail closed: the downloaded AppImage is verified against a pinned sha256
+  # before it is executed or extracted. x64 uses the plain pin constant; other
+  # architectures must supply their own valid 64-hex pin via
+  # LMSTUDIO_APPIMAGE_SHA256 (an empty value refuses the install).
+  local appimage_sha256=""
+  if [ "$url_arch" = "x64" ]; then
+    appimage_sha256="$LMSTUDIO_APPIMAGE_X64_SHA256"
+  else
+    appimage_sha256="${LMSTUDIO_APPIMAGE_SHA256:-}"
+  fi
+  if ! [[ "$appimage_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+    msg "No pinned sha256 for the LM Studio ${version} ${url_arch} AppImage; refusing to install an unverified download"
+    rm -rf "$tmpdir"
+    printf '1\n' >&2
+    return 1
+  fi
   msg "Downloading LM Studio from $url..."
   curl -fL "$url" -o "$tmpdir/LMStudio.AppImage"
+  if ! printf '%s  %s\n' "$appimage_sha256" "$tmpdir/LMStudio.AppImage" | sha256sum --check --status; then
+    msg "LM Studio AppImage sha256 mismatch for $url; refusing to install the unverified download"
+    rm -rf "$tmpdir"
+    printf '1\n' >&2
+    return 1
+  fi
   chmod +x "$tmpdir/LMStudio.AppImage"
   if ! (cd "$tmpdir" && ./LMStudio.AppImage --appimage-extract >/dev/null 2>&1); then
     msg "LM Studio AppImage extraction failed"
@@ -168,9 +225,12 @@ lmla_lms_works() {
 }
 
 # install_lmstudio_daemon — install or repair the official llmster + lms bundle.
-# The official installer verifies the downloaded daemon archive's SHA-512 and
-# is downloaded to a file first so a network error can never be piped into a
-# shell. PATH edits are disabled because this repository owns its own wrapper.
+# The official installer is downloaded to a file first so a network error can
+# never be piped into a shell, and it is only executed after its sha256 matches
+# the pinned constant (fail closed: a mismatch refuses the install). The pinned
+# installer must itself pin the expected daemon APP_VERSION, which is passed
+# through as LMSTUDIO_DAEMON_VERSION. PATH edits are disabled because this
+# repository owns its own wrapper.
 # Parameters: none.
 # Returns: zero when the target user's CLI works, nonzero on failure.
 install_lmstudio_daemon() (
@@ -182,7 +242,21 @@ install_lmstudio_daemon() (
 
   msg "Installing LM Studio headless daemon and lms CLI"
   need_cmd curl || { printf '1\n' >&2; return 1; }
-  local installer_url="${LMSTUDIO_DAEMON_INSTALLER_URL:-https://lmstudio.ai/install.sh}"
+  local default_installer_url="https://lmstudio.ai/install.sh"
+  local installer_url="${LMSTUDIO_DAEMON_INSTALLER_URL:-$default_installer_url}"
+  # Fail closed: the default URL is pinned to LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256.
+  # An overridden LMSTUDIO_DAEMON_INSTALLER_URL must supply its own matching pin
+  # via LMSTUDIO_DAEMON_INSTALLER_SHA256; a missing, empty or malformed pin is
+  # rejected instead of running an unverified installer.
+  local installer_sha256="$LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256"
+  if [ "$installer_url" != "$default_installer_url" ]; then
+    installer_sha256="${LMSTUDIO_DAEMON_INSTALLER_SHA256:-}"
+    if ! [[ "$installer_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+      msg "LMSTUDIO_DAEMON_INSTALLER_URL is overridden but LMSTUDIO_DAEMON_INSTALLER_SHA256 is not a valid sha256 pin; refusing to run an unverified installer"
+      printf '1\n' >&2
+      return 1
+    fi
+  fi
   local tmpdir installer
   tmpdir="$(run_as_target env TMPDIR="${TMPDIR:-/tmp}" mktemp -d)" || { printf '1\n' >&2; return 1; }
   trap 'run_as_target rm -rf -- "$tmpdir"' EXIT
@@ -192,11 +266,23 @@ install_lmstudio_daemon() (
     printf '1\n' >&2
     return 1
   fi
+  if ! run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' \
+      _ "$installer_sha256" "$installer"; then
+    msg "LM Studio daemon installer sha256 mismatch for $installer_url; refusing to execute it"
+    printf '1\n' >&2
+    return 1
+  fi
+  if ! run_as_target grep -qF "APP_VERSION=\"$LMSTUDIO_DAEMON_VERSION\"" "$installer"; then
+    msg "LM Studio daemon installer does not pin APP_VERSION=$LMSTUDIO_DAEMON_VERSION; refusing to execute it"
+    printf '1\n' >&2
+    return 1
+  fi
   if ! run_as_target env \
     HOME="$TARGET_HOME" \
     TMPDIR="${TMPDIR:-/tmp}" \
     LMS_NO_MODIFY_PATH=1 \
     LMS_PRINT_QUIET=1 \
+    LMSTUDIO_DAEMON_VERSION="$LMSTUDIO_DAEMON_VERSION" \
     sh "$installer" --no-modify-path --quiet; then
     msg "LM Studio headless daemon installation failed"
     printf '1\n' >&2
@@ -276,8 +362,22 @@ lmla_additive_selection_from_ids() {
 
 # lmla_custom_selection_from_env — build an additive selection for a custom
 # consumer model. Values are process arguments, so names and URLs are never
-# evaluated as shell code.
+# evaluated as shell code. Fail closed: a custom model downloaded from a direct
+# http(s) URL must carry a sha256 pin (LMSTUDIO_CUSTOM_MODEL_SHA256); Hugging
+# Face repo URLs (LMSTUDIO_CUSTOM_MODEL_SOURCE, served through `lms get`) keep
+# their existing behavior.
 lmla_custom_selection_from_env() {
+  local custom_url="${LMSTUDIO_CUSTOM_MODEL_URL:-}"
+  local custom_sha256="${LMSTUDIO_CUSTOM_MODEL_SHA256:-}"
+  case "$custom_url" in
+    http://*|https://*)
+      if [ -z "$custom_sha256" ]; then
+        msg "Refusing custom model from $custom_url: LMSTUDIO_CUSTOM_MODEL_SHA256 is empty (custom http(s) downloads require a sha256 pin)"
+        printf '1\n' >&2
+        return 1
+      fi
+      ;;
+  esac
   local -a args=(
     custom-selection
     --catalog "$(lmla_target_catalog)"
@@ -358,13 +458,16 @@ lmla_write_selected_catalog() {
 }
 
 # lmla_download_models — download the installable models named in the user's
-# customized catalog, verifying sha256 (when present) and resuming partial
-# downloads. Honors LMSTUDIO_DOWNLOAD_MODELS=0 (skip). The set of models is the
-# catalog's default_install set (already the user's per-model selection), so a
-# user-added model with no sha256 is fetched and accepted on existence alone.
+# customized catalog, verifying sha256 and resuming partial downloads. Honors
+# LMSTUDIO_DOWNLOAD_MODELS=0 (skip). The set of models is the catalog's
+# default_install set (already the user's per-model selection). Fail closed:
+# a direct http(s) download without a sha256 pin (a custom model added without
+# LMSTUDIO_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified;
+# models fetched through `lms get` (download_source, e.g. Hugging Face repo
+# URLs) keep their existing behavior.
 lmla_download_models() {
   [ "${LMSTUDIO_DOWNLOAD_MODELS:-1}" = "1" ] || { msg "Skipping model downloads (LMSTUDIO_DOWNLOAD_MODELS=0)"; return 0; }
-  local catalog
+  local catalog status=0
   catalog="$(lmla_target_catalog)"
   # Unit Separator is non-whitespace, so Bash preserves an empty source field
   # between the direct URL and model path instead of shifting later columns.
@@ -376,24 +479,24 @@ lmla_download_models() {
       continue
     fi
     [ -n "$download_url" ] || continue
+    if [ -z "$sha256" ]; then
+      msg "Refusing to download $model_id from $download_url without a sha256 pin (custom http(s) downloads require LMSTUDIO_CUSTOM_MODEL_SHA256)"
+      status=1
+      continue
+    fi
     local model_file="$TARGET_HOME/.lmstudio/models/$model_path"
-    if [ -n "$sha256" ]; then
-      if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
-        continue
-      fi
-    elif [ -f "$model_file" ]; then
-      msg "Model already present (no sha256 to verify): $model_id"
+    if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
       continue
     fi
     msg "Downloading LM Studio model: $model_id"
     run_as_target mkdir -p "$(dirname "$model_file")"
     local partial="${model_file}.part"
     run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - "$download_url" --output "$partial"
-    if [ -n "$sha256" ]; then
-      run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"
-    fi
+    run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"
     run_as_target mv "$partial" "$model_file"
   done < <("$(lmla_models_cli)" download-list --catalog "$catalog")
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # lmla_install_model_download_service — install the resumable background download

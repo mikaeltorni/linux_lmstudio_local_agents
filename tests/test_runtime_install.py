@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for installing the LM Studio app and headless daemon."""
 
+import hashlib
 import json
 import os
 import stat
@@ -106,6 +107,7 @@ def test_broken_lms_is_reinstalled_with_official_daemon_installer(tmp_path):
     fake_installer.write_text(
         """#!/bin/sh
 set -eu
+APP_VERSION="0.1.4-1"
 mkdir -p "$HOME/.lmstudio/bin"
 printf '#!/bin/sh\nexit 0\n' > "$HOME/.lmstudio/bin/lms"
 chmod 0755 "$HOME/.lmstudio/bin/lms"
@@ -113,6 +115,7 @@ chmod 0755 "$HOME/.lmstudio/bin/lms"
         encoding="utf-8",
     )
     fake_installer.chmod(0o755)
+    fake_installer_hash = hashlib.sha256(fake_installer.read_bytes()).hexdigest()
 
     result = run_bash(
         f"""
@@ -120,6 +123,10 @@ set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 TARGET_USER=$(id -un)
 FAKE_INSTALLER={str(fake_installer)!r}
+FAKE_INSTALLER_HASH={fake_installer_hash!r}
+# An overridden installer URL must carry its own matching sha256 pin.
+export LMSTUDIO_DAEMON_INSTALLER_URL="https://example.test/install.sh"
+export LMSTUDIO_DAEMON_INSTALLER_SHA256="$FAKE_INSTALLER_HASH"
 source {str(LIBRARY)!r}
 msg() {{ :; }}
 need_cmd() {{ command -v "$1" >/dev/null 2>&1; }}
@@ -186,6 +193,12 @@ FAKE_APPIMAGE={str(fake_appimage)!r}
 LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
 LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
 source {str(LIBRARY)!r}
+# Point the plain x64 pin constant at the fake AppImage fixture (the re-run
+# below unlinks the fixture and takes the already-installed early return).
+if [ -f "$FAKE_APPIMAGE" ]; then
+  LMSTUDIO_APPIMAGE_X64_SHA256="$(sha256sum "$FAKE_APPIMAGE")"
+  LMSTUDIO_APPIMAGE_X64_SHA256="${{LMSTUDIO_APPIMAGE_X64_SHA256%% *}}"
+fi
 msg() {{ :; }}
 apt_install() {{ :; }}
 note_sudo_required() {{ return 1; }}
@@ -234,10 +247,14 @@ def test_daemon_creates_its_private_workspace_as_target_user(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
+    installer_body = b'#!/bin/sh\nAPP_VERSION="0.1.4-1"\n: > "$HOME/installed"\n'
+    installer_hash = hashlib.sha256(installer_body).hexdigest()
     result = run_bash(
         f"""
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
+export LMSTUDIO_DAEMON_INSTALLER_URL="https://example.test/install.sh"
+export LMSTUDIO_DAEMON_INSTALLER_SHA256={installer_hash!r}
 source {str(LIBRARY)!r}
 msg() {{ :; }}
 need_cmd() {{ :; }}
@@ -248,7 +265,7 @@ run_as_target() {{
     *" mktemp "*) command "$@" ;;
     *" curl "*)
       local destination="${{@: -1}}"
-      printf '#!/bin/sh\\n: > "$HOME/installed"\\n' > "$destination"
+      printf '#!/bin/sh\\nAPP_VERSION=\\"0.1.4-1\\"\\n: > "$HOME/installed"\\n' > "$destination"
       ;;
     *) command "$@" ;;
   esac
@@ -376,4 +393,306 @@ bash {str(ROOT / "install.sh")!r} --uninstall lm_studio_app
         assert (unowned / "keep").read_text() == "keep app\n"
         assert (models / "keep.gguf").read_text() == "keep weights\n"
         assert link.is_symlink()
+    print(None)
+
+
+def test_rustup_bootstrap_pins_rustup_init_sha256():
+    """The rust bootstrap must not pipe sh.rustup.rs into a shell.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = LIBRARY.read_text(encoding="utf-8")
+    assert "sh.rustup.rs" not in source
+    assert (
+        'RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"'
+        in source
+    )
+    assert (
+        'RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"'
+        in source
+    )
+    assert "static.rust-lang.org/rustup/archive/1.29.3" in source
+    assert "sha256sum --check --status" in source
+    print(None)
+
+
+def test_rustup_bootstrap_runs_only_a_hash_verified_pinned_binary(tmp_path):
+    """A cargo-less host must execute the pinned rustup-init only after its sha256 matches.
+
+    Parameters: tmp_path - isolated target home plus fake rustup-init fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    fake_bootstrap = tmp_path / "rustup-init"
+    fake_bootstrap.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$@" > "$HOME/bootstrap-args"\n'
+        'mkdir -p "$HOME/.cargo/bin"\n'
+        'printf \'#!/bin/sh\\nexit 0\\n\' > "$HOME/.cargo/bin/cargo"\n'
+        'chmod 0755 "$HOME/.cargo/bin/cargo"\n',
+        encoding="utf-8",
+    )
+    fake_bootstrap.chmod(0o755)
+    fake_hash = hashlib.sha256(fake_bootstrap.read_bytes()).hexdigest()
+
+    def probe(pin: str) -> subprocess.CompletedProcess[str]:
+        return run_bash(
+            f"""
+set -euo pipefail
+PATH=/usr/bin:/bin
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+FAKE_BOOTSTRAP={str(fake_bootstrap)!r}
+source {str(LIBRARY)!r}
+RUSTUP_INIT_X86_64_SHA256={pin!r}
+msg() {{ :; }}
+dpkg() {{ echo amd64; }}
+run_as_target() {{
+  case " $* " in
+    *"command -v cargo"*) return 1 ;;
+    *) "$@" ;;
+  esac
+}}
+curl() {{
+  local output=""
+  while (( $# )); do
+    if [[ "$1" == "-o" ]]; then output="$2"; shift 2; else shift; fi
+  done
+  cp "$FAKE_BOOTSTRAP" "$output"
+}}
+lmla_build_models_cli
+""",
+            tmp_path,
+        )
+
+    ok = probe(fake_hash)
+    assert ok.returncode == 0, ok.stderr
+    assert (tmp_path / "bootstrap-args").read_text(encoding="utf-8").splitlines() == [
+        "-y",
+        "--profile",
+        "minimal",
+        "--no-modify-path",
+    ]
+
+    (tmp_path / "bootstrap-args").unlink()
+    refused = probe("0" * 64)
+    assert refused.returncode == 1, refused.stderr
+    assert not (tmp_path / "bootstrap-args").exists()
+    print(None)
+
+
+def test_appimage_sha256_is_pinned_as_a_plain_constant():
+    """The x64 AppImage pin must be a source-time constant, not env-derived.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = LIBRARY.read_text(encoding="utf-8")
+    assert (
+        'LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"'
+        in source
+    )
+    assert 'LMSTUDIO_APPIMAGE_X64_SHA256="${' not in source
+    print(None)
+
+
+def test_app_install_refuses_appimage_on_sha256_mismatch(tmp_path):
+    """A tampered AppImage must never be extracted or published.
+
+    Parameters: tmp_path - isolated install dir and fake AppImage fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    fake_appimage = tmp_path / "fake.AppImage"
+    fake_appimage.write_text("tampered payload", encoding="utf-8")
+    fake_appimage.chmod(0o755)
+    install_dir = tmp_path / "opt" / "lm-studio"
+    install_dir.mkdir(parents=True)
+    wrapper = tmp_path / "bin" / "lm-studio"
+    script = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+FAKE_APPIMAGE={str(fake_appimage)!r}
+LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
+LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+source {str(LIBRARY)!r}
+# A pin that does not match the downloaded file must refuse the install.
+LMSTUDIO_APPIMAGE_X64_SHA256="{'a' * 64}"
+msg() {{ printf '%s\n' "$*" >&2; }}
+apt_install() {{ :; }}
+note_sudo_required() {{ return 1; }}
+id() {{ if [[ "${{1:-}}" == -u ]]; then echo 0; else command id "$@"; fi; }}
+dpkg() {{ echo amd64; }}
+curl() {{
+  local output=""
+  while (( $# )); do
+    if [[ "$1" == "-o" ]]; then output="$2"; shift 2; else shift; fi
+  done
+  cp "$FAKE_APPIMAGE" "$output"
+}}
+if install_lm_studio_app; then exit 0; else exit "$?"; fi
+"""
+    result = run_bash(script, tmp_path)
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "sha256 mismatch" in result.stdout + result.stderr
+    assert not (install_dir / "lm-studio").exists()
+    assert not wrapper.exists()
+    assert not (tmp_path / "squashfs-root").exists()
+    print(None)
+
+
+def test_app_install_refuses_unpinned_non_x64_appimage(tmp_path):
+    """Without a valid pin for the architecture the install must fail closed.
+
+    Parameters: tmp_path - isolated install dir.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    install_dir = tmp_path / "opt" / "lm-studio"
+    install_dir.mkdir(parents=True)
+    wrapper = tmp_path / "bin" / "lm-studio"
+    script = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
+LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+source {str(LIBRARY)!r}
+unset LMSTUDIO_APPIMAGE_SHA256
+msg() {{ printf '%s\n' "$*" >&2; }}
+apt_install() {{ :; }}
+note_sudo_required() {{ return 1; }}
+id() {{ if [[ "${{1:-}}" == -u ]]; then echo 0; else command id "$@"; fi; }}
+dpkg() {{ echo arm64; }}
+curl() {{ echo "curl must not run without a pin" >&2; return 1; }}
+if install_lm_studio_app; then exit 0; else exit "$?"; fi
+"""
+    result = run_bash(script, tmp_path)
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "No pinned sha256" in result.stdout + result.stderr
+    assert not (install_dir / "lm-studio").exists()
+    print(None)
+
+
+def test_daemon_installer_pins_are_plain_constants():
+    """The daemon installer sha256 and daemon version must be source-time pins.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = LIBRARY.read_text(encoding="utf-8")
+    assert (
+        'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="f246c6bba95bff7e916efdbfcf99c39742d5b6110b6b92ea9dca9c04af0abf3d"'
+        in source
+    )
+    assert 'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="${' not in source
+    assert 'LMSTUDIO_DAEMON_VERSION="0.1.4-1"' in source
+    assert 'LMSTUDIO_DAEMON_VERSION="${' not in source
+    assert "https://lmstudio.ai/install.sh" in source
+    print(None)
+
+
+def _daemon_probe(tmp_path, fake_installer_body: bytes, *, url: str, pin: str):
+    """Run install_lmstudio_daemon against a fake installer and return the probe.
+
+    Parameters: tmp_path - isolated target home; fake_installer_body - bytes the
+        fake curl serves; url - LMSTUDIO_DAEMON_INSTALLER_URL; pin - the
+        LMSTUDIO_DAEMON_INSTALLER_SHA256 value, or "UNSET" to leave it unset.
+    Returns: the completed bash probe.
+    """
+    fake_installer = tmp_path / "fake-install.sh"
+    fake_installer.write_bytes(fake_installer_body)
+    fake_hash = hashlib.sha256(fake_installer_body).hexdigest()
+    pin_value = fake_hash if pin == "MATCH" else pin
+    script = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+FAKE_INSTALLER={str(fake_installer)!r}
+FAKE_HASH={fake_hash!r}
+PIN={pin_value!r}
+export LMSTUDIO_DAEMON_INSTALLER_URL={url!r}
+if [ "$PIN" = "UNSET" ]; then unset LMSTUDIO_DAEMON_INSTALLER_SHA256; else export LMSTUDIO_DAEMON_INSTALLER_SHA256="$PIN"; fi
+source {str(LIBRARY)!r}
+msg() {{ printf '%s\\n' "$*" >&2; }}
+need_cmd() {{ command -v "$1" >/dev/null 2>&1; }}
+run_as_target() {{ "$@"; }}
+lmla_lms_works() {{ test -f "$TARGET_HOME/lms-works"; }}
+curl() {{
+  local output=""
+  while (( $# )); do
+    if [[ "$1" == "-o" ]]; then output="$2"; shift 2; else shift; fi
+  done
+  cp "$FAKE_INSTALLER" "$output"
+}}
+if install_lmstudio_daemon; then exit 0; else exit "$?"; fi
+"""
+    return run_bash(script, tmp_path)
+
+
+FAKE_DAEMON_INSTALLER = (
+    b'#!/bin/sh\n'
+    b'APP_VERSION="0.1.4-1"\n'
+    b'printf "%s" "$LMSTUDIO_DAEMON_VERSION" > "$HOME/daemon-version"\n'
+    b': > "$HOME/lms-works"\n'
+)
+
+
+def test_daemon_installer_refuses_on_sha256_mismatch(tmp_path):
+    """The default installer URL keeps its pin; a wrong hash must refuse execution.
+
+    Parameters: tmp_path - isolated target home and fake installer fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    result = _daemon_probe(tmp_path, FAKE_DAEMON_INSTALLER, url="https://lmstudio.ai/install.sh", pin="b" * 64)
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "sha256 mismatch" in result.stdout + result.stderr
+    assert not (tmp_path / "lms-works").exists()
+    print(None)
+
+
+def test_daemon_installer_override_url_requires_a_matching_override_hash(tmp_path):
+    """An overridden installer URL without a valid override pin must be rejected.
+
+    Parameters: tmp_path - isolated target home and fake installer fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    for pin in ("UNSET", "", "not-a-hash"):
+        result = _daemon_probe(
+            tmp_path, FAKE_DAEMON_INSTALLER, url="https://mirror.test/install.sh", pin=pin
+        )
+        assert result.returncode == 1, (pin, result.stdout, result.stderr)
+        assert "LMSTUDIO_DAEMON_INSTALLER_SHA256" in result.stdout + result.stderr
+        assert not (tmp_path / "lms-works").exists()
+    # With the matching override pin the installer runs and the pinned daemon
+    # version is passed through to it.
+    ok = _daemon_probe(
+        tmp_path, FAKE_DAEMON_INSTALLER, url="https://mirror.test/install.sh", pin="MATCH"
+    )
+    assert ok.returncode == 0, (ok.stdout, ok.stderr)
+    assert (tmp_path / "daemon-version").read_text(encoding="utf-8") == "0.1.4-1"
+    print(None)
+
+
+def test_daemon_installer_refuses_when_app_version_pin_is_missing(tmp_path):
+    """A hash-valid installer that does not pin the expected daemon version is refused.
+
+    Parameters: tmp_path - isolated target home and fake installer fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    unpinned = b'#!/bin/sh\nAPP_VERSION="9.9.9-9"\n: > "$HOME/lms-works"\n'
+    result = _daemon_probe(
+        tmp_path, unpinned, url="https://mirror.test/install.sh", pin="MATCH"
+    )
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "APP_VERSION=0.1.4-1" in result.stdout + result.stderr
+    assert not (tmp_path / "lms-works").exists()
     print(None)

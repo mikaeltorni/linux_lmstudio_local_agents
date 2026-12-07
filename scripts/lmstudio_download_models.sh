@@ -8,10 +8,14 @@
 #     it on every login so a multi-gigabyte model finishes across reboots without
 #     blocking the installer.
 #
-# It is idempotent: models already present (sha256-verified when a checksum is
-# known, otherwise by existence) are skipped, and partial downloads resume via
-# `curl --continue-at -`. Exits 0 even when a download is incomplete so the
-# oneshot service is not marked failed; the next run resumes it.
+# It is idempotent: models already present and sha256-verified are skipped, and
+# partial downloads resume via `curl --continue-at -`. Fail closed: a direct
+# http(s) download without a sha256 pin (a custom model added without
+# LMSTUDIO_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified, while
+# models fetched through `lms get` (download_source, e.g. Hugging Face repo
+# URLs) keep their existing behavior. Exits 0 even when a download is
+# incomplete so the oneshot service is not marked failed; the next run resumes
+# it.
 set -uo pipefail
 
 CATALOG="${LMSTUDIO_CATALOG:-$HOME/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json}"
@@ -43,12 +47,13 @@ while IFS=$'\x1f' read -r model_id download_url download_source model_path sha25
     continue
   fi
   [ -n "${download_url:-}" ] || continue
+  if [ -z "${sha256:-}" ]; then
+    log "refusing to download $model_id from $download_url: no sha256 pin (custom http(s) downloads require LMSTUDIO_CUSTOM_MODEL_SHA256); failing closed"
+    pending=1
+    continue
+  fi
   model_file="$MODELS_DIR/$model_path"
-  if [ -n "${sha256:-}" ]; then
-    if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
-      continue
-    fi
-  elif [ -f "$model_file" ]; then
+  if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
     continue
   fi
   log "downloading model: $model_id"
@@ -59,12 +64,10 @@ while IFS=$'\x1f' read -r model_id download_url download_source model_path sha25
     pending=1
     continue
   fi
-  if [ -n "${sha256:-}" ]; then
-    if ! printf '%s  %s\n' "$sha256" "$partial" | sha256sum --check --status; then
-      log "checksum mismatch for $model_id; leaving partial file for re-download"
-      pending=1
-      continue
-    fi
+  if ! printf '%s  %s\n' "$sha256" "$partial" | sha256sum --check --status; then
+    log "checksum mismatch for $model_id; leaving partial file for re-download"
+    pending=1
+    continue
   fi
   mv "$partial" "$model_file"
   log "completed model: $model_id"

@@ -89,6 +89,38 @@ fn rust_cli_matches_python_on_the_shipped_catalog() {
         None,
         true,
     );
+    // A direct http(s) URL with a sha256 pin is accepted by both CLIs.
+    compare(
+        &[
+            "custom-selection",
+            "--name",
+            "Demo Model",
+            "--model-key",
+            "demo",
+            "--download-url",
+            "https://example.com/demo.gguf",
+            "--sha256",
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "--role",
+            "main",
+        ],
+        &[],
+        None,
+        true,
+    );
+    // A Hugging Face repo source needs no sha256 in either CLI.
+    compare(
+        &[
+            "custom-selection",
+            "--source",
+            "acme/model-GGUF@Q4_K_M",
+            "--role",
+            "main",
+        ],
+        &[],
+        None,
+        true,
+    );
     compare(&["apply-selection"], &[], Some("{}"), true);
     compare(
         &["apply-selection"],

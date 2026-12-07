@@ -225,6 +225,7 @@ def test_custom_model_environment_adds_main_profile(tmp_path):
                 'export LMSTUDIO_CUSTOM_MODEL_NAME="My Agent"',
                 'export LMSTUDIO_CUSTOM_MODEL_KEY="my-agent"',
                 'export LMSTUDIO_CUSTOM_MODEL_URL="https://example.com/my-agent.gguf"',
+                f'export LMSTUDIO_CUSTOM_MODEL_SHA256="{"e" * 64}"',
                 'export LMSTUDIO_CUSTOM_MODEL_SWITCH_ENV_VAR="USE_MY_AGENT"',
                 'export LMSTUDIO_CUSTOM_MODEL_ROLE="main"',
             ]
@@ -442,3 +443,145 @@ def test_uninstall_models_keeps_assets_for_core_serving_without_receipts(tmp_pat
     assert (bin_dir / "lmstudio-boot.sh").exists(), "core serve ExecStart deleted"
     assert (bin_dir / "lmstudio-models").exists()
     assert (bin_dir / "lmla_logging_utils.py").exists()
+
+
+def test_custom_model_env_without_sha256_is_refused(tmp_path):
+    """A custom http(s) URL with an empty LMSTUDIO_CUSTOM_MODEL_SHA256 fails closed.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    proc = _run(
+        tmp_path,
+        "\n".join(
+            [
+                "export LMSTUDIO_ADD_CUSTOM_MODEL=1",
+                'export LMSTUDIO_CUSTOM_MODEL_NAME="My Agent"',
+                'export LMSTUDIO_CUSTOM_MODEL_KEY="my-agent"',
+                'export LMSTUDIO_CUSTOM_MODEL_URL="https://example.com/my-agent.gguf"',
+                'export LMSTUDIO_CUSTOM_MODEL_ROLE="main"',
+            ]
+        ),
+        call="install_models",
+    )
+    assert proc.returncode != 0, (proc.stdout, proc.stderr)
+    assert not (tmp_path / ".config/lmstudio-local-agents").exists() or not any(
+        p.get("id") == "my-agent" for p in _catalog(tmp_path)["profiles"]
+    )
+    print(None)
+
+
+GOOD_MODEL_SHA256 = __import__("hashlib").sha256(b"good-model-content").hexdigest()
+
+
+def _fake_models_cli(path: Path) -> Path:
+    """Write a fake lmstudio-models CLI emitting one unpinned and one pinned row."""
+    cli = path / "fake-lmstudio-models"
+    cli.write_text(
+        "#!/bin/sh\n"
+        "printf 'my-model\\037https://example.com/my-model.gguf\\037\\037my-model/my-model.gguf\\037\\n'\n"
+        f"printf 'good-model\\037https://example.com/good.gguf\\037\\037good-model/good.gguf\\037{GOOD_MODEL_SHA256}\\n'\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    return cli
+
+
+def _run_download(home: Path, call: str) -> subprocess.CompletedProcess:
+    """Source lib/lm_studio.sh with stubs and drive lmla_download_models."""
+    fake_cli = _fake_models_cli(home)
+    script = f"""
+set -uo pipefail
+TARGET_USER="$USER"
+TARGET_HOME="{home}"
+run_as_target() {{ "$@"; }}
+msg() {{ printf '%s\\n' "$*" >&2; }}
+log() {{ :; }}
+export LMSTUDIO_DOWNLOAD_MODELS=1
+export LMLA_MODELS_CLI={str(fake_cli)!r}
+source "{ROOT}/lib/lm_studio.sh"
+curl() {{
+  echo called >> "$TARGET_HOME/curl-calls"
+  local output=""
+  while (( $# )); do
+    if [[ "$1" == "--output" ]]; then output="$2"; shift 2; else shift; fi
+  done
+  printf 'good-model-content' > "$output"
+}}
+{call}
+"""
+    return subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+
+
+def test_inline_download_refuses_direct_url_without_sha256(tmp_path):
+    """lmla_download_models refuses an unpinned row but still verifies pinned rows.
+
+    Parameters: tmp_path - isolated target home with a fake models CLI.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    proc = _run_download(tmp_path, "lmla_download_models; exit $?")
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert "Refusing to download my-model" in proc.stderr, proc.stderr
+    calls = (tmp_path / "curl-calls").read_text(encoding="utf-8").splitlines()
+    assert calls == ["called"], calls
+    models = tmp_path / ".lmstudio/models"
+    assert not (models / "my-model/my-model.gguf").exists()
+    assert not (models / "my-model/my-model.gguf.part").exists()
+    good = models / "good-model/good.gguf"
+    assert good.read_bytes() == b"good-model-content"
+    print(None)
+
+
+def test_background_download_script_refuses_direct_url_without_sha256(tmp_path):
+    """lmstudio_download_models.sh never fetches an unpinned custom URL.
+
+    Parameters: tmp_path - isolated home, catalog, and fake CLI fixtures.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    fake_cli = _fake_models_cli(tmp_path)
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({"profiles": []}), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl_stub = bin_dir / "curl"
+    curl_stub.write_text(
+        "#!/bin/sh\n"
+        'echo called >> "$HOME/curl-calls"\n'
+        'output=""\n'
+        'while [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi\n'
+        "done\n"
+        '[ -n "$output" ] && printf \'good-model-content\' > "$output"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    curl_stub.chmod(0o755)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "LMSTUDIO_CATALOG": str(catalog),
+        "LMSTUDIO_MODELS_DIR": str(tmp_path / "models"),
+        "LMSTUDIO_MODELS_CLI": str(fake_cli),
+    }
+    proc = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "lmstudio_download_models.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert "refusing to download my-model" in proc.stdout, proc.stdout
+    # curl ran exactly once — only for the pinned good-model row.
+    calls = (tmp_path / "curl-calls").read_text(encoding="utf-8").splitlines()
+    assert calls == ["called"], calls
+    assert not (tmp_path / "models/my-model").exists()
+    # The pinned row is still downloaded, verified, and moved into place.
+    assert (tmp_path / "models/good-model/good.gguf").read_bytes() == b"good-model-content"
+    assert "completed model: good-model" in proc.stdout
+    print(None)
