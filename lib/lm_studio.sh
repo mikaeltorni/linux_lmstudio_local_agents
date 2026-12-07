@@ -17,6 +17,20 @@ LMLA_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LMLA_DIR="$(cd "$LMLA_LIB_DIR/.." && pwd)"
 LMLA_CONFIG_DIR="$LMLA_DIR/configs/lmstudio"
 
+# --- Security pins (plain constants, fail closed) ---------------------------
+# These are assigned unconditionally when this library is sourced, so an empty
+# or hostile environment variable can never weaken or disable verification.
+# sha256 of https://lmstudio.ai/install.sh, the official LM Studio daemon
+# installer that install_lmstudio_daemon downloads and executes.
+LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="f246c6bba95bff7e916efdbfcf99c39742d5b6110b6b92ea9dca9c04af0abf3d"
+# sha256 of the pinned rustup-init 1.29.3 bootstrap binaries per architecture.
+RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"
+RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"
+# sha256 of the pinned LM Studio x64 AppImage for LM_STUDIO_VERSION.
+LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"
+# Daemon (llmster) release the pinned installer must itself pin (APP_VERSION).
+LMSTUDIO_DAEMON_VERSION="0.1.4-1"
+
 # Installed-asset locations on the target user's machine.
 lmla_target_config_dir() { printf '%s\n' "$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio"; }
 lmla_target_catalog() { printf '%s\n' "$(lmla_target_config_dir)/model-profiles.json"; }
@@ -45,11 +59,32 @@ lmla_build_models_cli() {
   build_path="$TARGET_HOME/.cargo/bin:$PATH"
   if ! run_as_target env PATH="$build_path" CARGO_HOME="$TARGET_HOME/.cargo" \
       RUSTUP_HOME="$TARGET_HOME/.rustup" sh -c 'command -v cargo >/dev/null'; then
+    # Pinned rustup-init bootstrap (fail closed): the binary is downloaded to a
+    # file first, its sha256 is verified against the pinned per-arch constant,
+    # and only then is it executed — never fetched and piped into a shell.
+    local rustup_arch="x86_64-unknown-linux-gnu" rustup_sha256="$RUSTUP_INIT_X86_64_SHA256"
+    if [ "$(dpkg --print-architecture 2>/dev/null || true)" = "arm64" ]; then
+      rustup_arch="aarch64-unknown-linux-gnu"
+      rustup_sha256="$RUSTUP_INIT_AARCH64_SHA256"
+    fi
+    if ! [[ "$rustup_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+      msg "No pinned rustup-init sha256 for $rustup_arch; refusing to bootstrap rust unverified"
+      printf '1\n' >&2
+      return 1
+    fi
     bootstrap=$(mktemp)
-    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$bootstrap"
-    chmod 644 "$bootstrap"
+    curl --proto '=https' --tlsv1.2 -fsSL \
+      "https://static.rust-lang.org/rustup/archive/1.29.3/${rustup_arch}/rustup-init" \
+      -o "$bootstrap"
+    chmod 755 "$bootstrap"
+    if ! printf '%s  %s\n' "$rustup_sha256" "$bootstrap" | sha256sum --check --status; then
+      msg "rustup-init sha256 mismatch; refusing to execute the unverified bootstrap"
+      rm -f "$bootstrap"
+      printf '1\n' >&2
+      return 1
+    fi
     if ! run_as_target env CARGO_HOME="$TARGET_HOME/.cargo" RUSTUP_HOME="$TARGET_HOME/.rustup" \
-        sh "$bootstrap" -y --profile minimal --no-modify-path; then
+        "$bootstrap" -y --profile minimal --no-modify-path; then
       rm -f "$bootstrap"
       printf '1\n' >&2
       return 1

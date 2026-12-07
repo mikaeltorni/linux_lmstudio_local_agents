@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for installing the LM Studio app and headless daemon."""
 
+import hashlib
 import json
 import os
 import stat
@@ -376,4 +377,91 @@ bash {str(ROOT / "install.sh")!r} --uninstall lm_studio_app
         assert (unowned / "keep").read_text() == "keep app\n"
         assert (models / "keep.gguf").read_text() == "keep weights\n"
         assert link.is_symlink()
+    print(None)
+
+
+def test_rustup_bootstrap_pins_rustup_init_sha256():
+    """The rust bootstrap must not pipe sh.rustup.rs into a shell.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = LIBRARY.read_text(encoding="utf-8")
+    assert "sh.rustup.rs" not in source
+    assert (
+        'RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"'
+        in source
+    )
+    assert (
+        'RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"'
+        in source
+    )
+    assert "static.rust-lang.org/rustup/archive/1.29.3" in source
+    assert "sha256sum --check --status" in source
+    print(None)
+
+
+def test_rustup_bootstrap_runs_only_a_hash_verified_pinned_binary(tmp_path):
+    """A cargo-less host must execute the pinned rustup-init only after its sha256 matches.
+
+    Parameters: tmp_path - isolated target home plus fake rustup-init fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    fake_bootstrap = tmp_path / "rustup-init"
+    fake_bootstrap.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$@" > "$HOME/bootstrap-args"\n'
+        'mkdir -p "$HOME/.cargo/bin"\n'
+        'printf \'#!/bin/sh\\nexit 0\\n\' > "$HOME/.cargo/bin/cargo"\n'
+        'chmod 0755 "$HOME/.cargo/bin/cargo"\n',
+        encoding="utf-8",
+    )
+    fake_bootstrap.chmod(0o755)
+    fake_hash = hashlib.sha256(fake_bootstrap.read_bytes()).hexdigest()
+
+    def probe(pin: str) -> subprocess.CompletedProcess[str]:
+        return run_bash(
+            f"""
+set -euo pipefail
+PATH=/usr/bin:/bin
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+FAKE_BOOTSTRAP={str(fake_bootstrap)!r}
+source {str(LIBRARY)!r}
+RUSTUP_INIT_X86_64_SHA256={pin!r}
+msg() {{ :; }}
+dpkg() {{ echo amd64; }}
+run_as_target() {{
+  case " $* " in
+    *"command -v cargo"*) return 1 ;;
+    *) "$@" ;;
+  esac
+}}
+curl() {{
+  local output=""
+  while (( $# )); do
+    if [[ "$1" == "-o" ]]; then output="$2"; shift 2; else shift; fi
+  done
+  cp "$FAKE_BOOTSTRAP" "$output"
+}}
+lmla_build_models_cli
+""",
+            tmp_path,
+        )
+
+    ok = probe(fake_hash)
+    assert ok.returncode == 0, ok.stderr
+    assert (tmp_path / "bootstrap-args").read_text(encoding="utf-8").splitlines() == [
+        "-y",
+        "--profile",
+        "minimal",
+        "--no-modify-path",
+    ]
+
+    (tmp_path / "bootstrap-args").unlink()
+    refused = probe("0" * 64)
+    assert refused.returncode == 1, refused.stderr
+    assert not (tmp_path / "bootstrap-args").exists()
     print(None)
