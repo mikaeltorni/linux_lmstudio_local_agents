@@ -225,9 +225,12 @@ lmla_lms_works() {
 }
 
 # install_lmstudio_daemon — install or repair the official llmster + lms bundle.
-# The official installer verifies the downloaded daemon archive's SHA-512 and
-# is downloaded to a file first so a network error can never be piped into a
-# shell. PATH edits are disabled because this repository owns its own wrapper.
+# The official installer is downloaded to a file first so a network error can
+# never be piped into a shell, and it is only executed after its sha256 matches
+# the pinned constant (fail closed: a mismatch refuses the install). The pinned
+# installer must itself pin the expected daemon APP_VERSION, which is passed
+# through as LMSTUDIO_DAEMON_VERSION. PATH edits are disabled because this
+# repository owns its own wrapper.
 # Parameters: none.
 # Returns: zero when the target user's CLI works, nonzero on failure.
 install_lmstudio_daemon() (
@@ -239,7 +242,21 @@ install_lmstudio_daemon() (
 
   msg "Installing LM Studio headless daemon and lms CLI"
   need_cmd curl || { printf '1\n' >&2; return 1; }
-  local installer_url="${LMSTUDIO_DAEMON_INSTALLER_URL:-https://lmstudio.ai/install.sh}"
+  local default_installer_url="https://lmstudio.ai/install.sh"
+  local installer_url="${LMSTUDIO_DAEMON_INSTALLER_URL:-$default_installer_url}"
+  # Fail closed: the default URL is pinned to LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256.
+  # An overridden LMSTUDIO_DAEMON_INSTALLER_URL must supply its own matching pin
+  # via LMSTUDIO_DAEMON_INSTALLER_SHA256; a missing, empty or malformed pin is
+  # rejected instead of running an unverified installer.
+  local installer_sha256="$LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256"
+  if [ "$installer_url" != "$default_installer_url" ]; then
+    installer_sha256="${LMSTUDIO_DAEMON_INSTALLER_SHA256:-}"
+    if ! [[ "$installer_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+      msg "LMSTUDIO_DAEMON_INSTALLER_URL is overridden but LMSTUDIO_DAEMON_INSTALLER_SHA256 is not a valid sha256 pin; refusing to run an unverified installer"
+      printf '1\n' >&2
+      return 1
+    fi
+  fi
   local tmpdir installer
   tmpdir="$(run_as_target env TMPDIR="${TMPDIR:-/tmp}" mktemp -d)" || { printf '1\n' >&2; return 1; }
   trap 'run_as_target rm -rf -- "$tmpdir"' EXIT
@@ -249,11 +266,23 @@ install_lmstudio_daemon() (
     printf '1\n' >&2
     return 1
   fi
+  if ! run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' \
+      _ "$installer_sha256" "$installer"; then
+    msg "LM Studio daemon installer sha256 mismatch for $installer_url; refusing to execute it"
+    printf '1\n' >&2
+    return 1
+  fi
+  if ! run_as_target grep -qF "APP_VERSION=\"$LMSTUDIO_DAEMON_VERSION\"" "$installer"; then
+    msg "LM Studio daemon installer does not pin APP_VERSION=$LMSTUDIO_DAEMON_VERSION; refusing to execute it"
+    printf '1\n' >&2
+    return 1
+  fi
   if ! run_as_target env \
     HOME="$TARGET_HOME" \
     TMPDIR="${TMPDIR:-/tmp}" \
     LMS_NO_MODIFY_PATH=1 \
     LMS_PRINT_QUIET=1 \
+    LMSTUDIO_DAEMON_VERSION="$LMSTUDIO_DAEMON_VERSION" \
     sh "$installer" --no-modify-path --quiet; then
     msg "LM Studio headless daemon installation failed"
     printf '1\n' >&2
