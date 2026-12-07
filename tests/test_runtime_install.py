@@ -187,6 +187,12 @@ FAKE_APPIMAGE={str(fake_appimage)!r}
 LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
 LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
 source {str(LIBRARY)!r}
+# Point the plain x64 pin constant at the fake AppImage fixture (the re-run
+# below unlinks the fixture and takes the already-installed early return).
+if [ -f "$FAKE_APPIMAGE" ]; then
+  LMSTUDIO_APPIMAGE_X64_SHA256="$(sha256sum "$FAKE_APPIMAGE")"
+  LMSTUDIO_APPIMAGE_X64_SHA256="${{LMSTUDIO_APPIMAGE_X64_SHA256%% *}}"
+fi
 msg() {{ :; }}
 apt_install() {{ :; }}
 note_sudo_required() {{ return 1; }}
@@ -464,4 +470,99 @@ lmla_build_models_cli
     refused = probe("0" * 64)
     assert refused.returncode == 1, refused.stderr
     assert not (tmp_path / "bootstrap-args").exists()
+    print(None)
+
+
+def test_appimage_sha256_is_pinned_as_a_plain_constant():
+    """The x64 AppImage pin must be a source-time constant, not env-derived.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = LIBRARY.read_text(encoding="utf-8")
+    assert (
+        'LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"'
+        in source
+    )
+    assert 'LMSTUDIO_APPIMAGE_X64_SHA256="${' not in source
+    print(None)
+
+
+def test_app_install_refuses_appimage_on_sha256_mismatch(tmp_path):
+    """A tampered AppImage must never be extracted or published.
+
+    Parameters: tmp_path - isolated install dir and fake AppImage fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    fake_appimage = tmp_path / "fake.AppImage"
+    fake_appimage.write_text("tampered payload", encoding="utf-8")
+    fake_appimage.chmod(0o755)
+    install_dir = tmp_path / "opt" / "lm-studio"
+    install_dir.mkdir(parents=True)
+    wrapper = tmp_path / "bin" / "lm-studio"
+    script = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+FAKE_APPIMAGE={str(fake_appimage)!r}
+LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
+LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+source {str(LIBRARY)!r}
+# A pin that does not match the downloaded file must refuse the install.
+LMSTUDIO_APPIMAGE_X64_SHA256="{'a' * 64}"
+msg() {{ printf '%s\n' "$*" >&2; }}
+apt_install() {{ :; }}
+note_sudo_required() {{ return 1; }}
+id() {{ if [[ "${{1:-}}" == -u ]]; then echo 0; else command id "$@"; fi; }}
+dpkg() {{ echo amd64; }}
+curl() {{
+  local output=""
+  while (( $# )); do
+    if [[ "$1" == "-o" ]]; then output="$2"; shift 2; else shift; fi
+  done
+  cp "$FAKE_APPIMAGE" "$output"
+}}
+if install_lm_studio_app; then exit 0; else exit "$?"; fi
+"""
+    result = run_bash(script, tmp_path)
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "sha256 mismatch" in result.stdout + result.stderr
+    assert not (install_dir / "lm-studio").exists()
+    assert not wrapper.exists()
+    assert not (tmp_path / "squashfs-root").exists()
+    print(None)
+
+
+def test_app_install_refuses_unpinned_non_x64_appimage(tmp_path):
+    """Without a valid pin for the architecture the install must fail closed.
+
+    Parameters: tmp_path - isolated install dir.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    install_dir = tmp_path / "opt" / "lm-studio"
+    install_dir.mkdir(parents=True)
+    wrapper = tmp_path / "bin" / "lm-studio"
+    script = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=$(id -un)
+LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
+LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+source {str(LIBRARY)!r}
+unset LMSTUDIO_APPIMAGE_SHA256
+msg() {{ printf '%s\n' "$*" >&2; }}
+apt_install() {{ :; }}
+note_sudo_required() {{ return 1; }}
+id() {{ if [[ "${{1:-}}" == -u ]]; then echo 0; else command id "$@"; fi; }}
+dpkg() {{ echo arm64; }}
+curl() {{ echo "curl must not run without a pin" >&2; return 1; }}
+if install_lm_studio_app; then exit 0; else exit "$?"; fi
+"""
+    result = run_bash(script, tmp_path)
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "No pinned sha256" in result.stdout + result.stderr
+    assert not (install_dir / "lm-studio").exists()
     print(None)

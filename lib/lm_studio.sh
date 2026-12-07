@@ -141,8 +141,30 @@ install_lm_studio_app() {
   local url_arch="x64"
   [ "$(dpkg --print-architecture)" = "arm64" ] && url_arch="aarch64"
   local url="https://installers.lmstudio.ai/linux/${url_arch}/${version}/LM-Studio-${version}-${url_arch}.AppImage"
+  # Fail closed: the downloaded AppImage is verified against a pinned sha256
+  # before it is executed or extracted. x64 uses the plain pin constant; other
+  # architectures must supply their own valid 64-hex pin via
+  # LMSTUDIO_APPIMAGE_SHA256 (an empty value refuses the install).
+  local appimage_sha256=""
+  if [ "$url_arch" = "x64" ]; then
+    appimage_sha256="$LMSTUDIO_APPIMAGE_X64_SHA256"
+  else
+    appimage_sha256="${LMSTUDIO_APPIMAGE_SHA256:-}"
+  fi
+  if ! [[ "$appimage_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+    msg "No pinned sha256 for the LM Studio ${version} ${url_arch} AppImage; refusing to install an unverified download"
+    rm -rf "$tmpdir"
+    printf '1\n' >&2
+    return 1
+  fi
   msg "Downloading LM Studio from $url..."
   curl -fL "$url" -o "$tmpdir/LMStudio.AppImage"
+  if ! printf '%s  %s\n' "$appimage_sha256" "$tmpdir/LMStudio.AppImage" | sha256sum --check --status; then
+    msg "LM Studio AppImage sha256 mismatch for $url; refusing to install the unverified download"
+    rm -rf "$tmpdir"
+    printf '1\n' >&2
+    return 1
+  fi
   chmod +x "$tmpdir/LMStudio.AppImage"
   if ! (cd "$tmpdir" && ./LMStudio.AppImage --appimage-extract >/dev/null 2>&1); then
     msg "LM Studio AppImage extraction failed"
