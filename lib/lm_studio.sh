@@ -462,7 +462,9 @@ lmla_write_selected_catalog() {
 # LMSTUDIO_DOWNLOAD_MODELS=0 (skip). The set of models is the catalog's
 # default_install set (already the user's per-model selection). Fail closed:
 # a direct http(s) download without a sha256 pin (a custom model added without
-# LMSTUDIO_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified;
+# LMSTUDIO_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified, and a
+# downloaded .part whose sha256 does not match the pin is removed and fails the
+# run instead of being moved into place;
 # models fetched through `lms get` (download_source, e.g. Hugging Face repo
 # URLs) keep their existing behavior.
 lmla_download_models() {
@@ -492,7 +494,15 @@ lmla_download_models() {
     run_as_target mkdir -p "$(dirname "$model_file")"
     local partial="${model_file}.part"
     run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - "$download_url" --output "$partial"
-    run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"
+    # Fail closed like scripts/lmstudio_download_models.sh: install only when the
+    # partial verifies against the pinned sha256; on mismatch remove the
+    # unverified .part, fail the run, and never mv it into place.
+    if ! run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"; then
+      msg "sha256 mismatch for $model_id; removing unverified partial and refusing to install"
+      run_as_target rm -f -- "$partial"
+      status=1
+      continue
+    fi
     run_as_target mv "$partial" "$model_file"
   done < <("$(lmla_models_cli)" download-list --catalog "$catalog")
   printf '%s\n' "$status" >&2
