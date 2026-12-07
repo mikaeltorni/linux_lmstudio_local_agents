@@ -848,6 +848,30 @@ fn indexed_hugging_face_path(url: &Url) -> Option<String> {
     result
 }
 
+/// Refuse a custom direct-URL download that carries no sha256 pin (fail closed).
+/// Parameters: profile - the normalized custom model profile.
+/// Returns: Ok(()) or a validation error when an http(s) download URL has no
+/// sha256. Profiles without a download URL (Hugging Face repo URLs served
+/// through `lms get`) keep their existing behavior.
+fn require_custom_download_sha256(profile: &Value) -> Result<(), String> {
+    let url = profile.get("download_url").and_then(Value::as_str).unwrap_or("").trim();
+    if url.is_empty() {
+        return Ok(());
+    }
+    if let Ok(parsed) = Url::parse(url) {
+        if matches!(parsed.scheme(), "http" | "https") {
+            let sha256 = profile.get("sha256").and_then(Value::as_str).unwrap_or("").trim();
+            if sha256.is_empty() {
+                return Err(
+                    "custom model download URL requires a sha256 pin (set LMSTUDIO_CUSTOM_MODEL_SHA256); refusing to download unverified"
+                        .into(),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 fn custom_install_selection(registry: &Value, spec: &Value, role: &str) -> Result<Value, String> {
     if !matches!(role, "main" | "keep-on") {
         return Err(format!("unsupported custom model role: {role}"));
@@ -857,6 +881,7 @@ fn custom_install_selection(registry: &Value, spec: &Value, role: &str) -> Resul
     } else {
         normalize_custom_profile(spec)?
     };
+    require_custom_download_sha256(&custom)?;
     let custom_id = custom.get("id").and_then(Value::as_str).unwrap_or("");
     let mut selected = Vec::new();
     let mut autostart = Vec::new();

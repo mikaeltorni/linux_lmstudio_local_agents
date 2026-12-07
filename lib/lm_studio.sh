@@ -362,8 +362,22 @@ lmla_additive_selection_from_ids() {
 
 # lmla_custom_selection_from_env — build an additive selection for a custom
 # consumer model. Values are process arguments, so names and URLs are never
-# evaluated as shell code.
+# evaluated as shell code. Fail closed: a custom model downloaded from a direct
+# http(s) URL must carry a sha256 pin (LMSTUDIO_CUSTOM_MODEL_SHA256); Hugging
+# Face repo URLs (LMSTUDIO_CUSTOM_MODEL_SOURCE, served through `lms get`) keep
+# their existing behavior.
 lmla_custom_selection_from_env() {
+  local custom_url="${LMSTUDIO_CUSTOM_MODEL_URL:-}"
+  local custom_sha256="${LMSTUDIO_CUSTOM_MODEL_SHA256:-}"
+  case "$custom_url" in
+    http://*|https://*)
+      if [ -z "$custom_sha256" ]; then
+        msg "Refusing custom model from $custom_url: LMSTUDIO_CUSTOM_MODEL_SHA256 is empty (custom http(s) downloads require a sha256 pin)"
+        printf '1\n' >&2
+        return 1
+      fi
+      ;;
+  esac
   local -a args=(
     custom-selection
     --catalog "$(lmla_target_catalog)"
@@ -444,13 +458,16 @@ lmla_write_selected_catalog() {
 }
 
 # lmla_download_models — download the installable models named in the user's
-# customized catalog, verifying sha256 (when present) and resuming partial
-# downloads. Honors LMSTUDIO_DOWNLOAD_MODELS=0 (skip). The set of models is the
-# catalog's default_install set (already the user's per-model selection), so a
-# user-added model with no sha256 is fetched and accepted on existence alone.
+# customized catalog, verifying sha256 and resuming partial downloads. Honors
+# LMSTUDIO_DOWNLOAD_MODELS=0 (skip). The set of models is the catalog's
+# default_install set (already the user's per-model selection). Fail closed:
+# a direct http(s) download without a sha256 pin (a custom model added without
+# LMSTUDIO_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified;
+# models fetched through `lms get` (download_source, e.g. Hugging Face repo
+# URLs) keep their existing behavior.
 lmla_download_models() {
   [ "${LMSTUDIO_DOWNLOAD_MODELS:-1}" = "1" ] || { msg "Skipping model downloads (LMSTUDIO_DOWNLOAD_MODELS=0)"; return 0; }
-  local catalog
+  local catalog status=0
   catalog="$(lmla_target_catalog)"
   # Unit Separator is non-whitespace, so Bash preserves an empty source field
   # between the direct URL and model path instead of shifting later columns.
@@ -462,24 +479,24 @@ lmla_download_models() {
       continue
     fi
     [ -n "$download_url" ] || continue
+    if [ -z "$sha256" ]; then
+      msg "Refusing to download $model_id from $download_url without a sha256 pin (custom http(s) downloads require LMSTUDIO_CUSTOM_MODEL_SHA256)"
+      status=1
+      continue
+    fi
     local model_file="$TARGET_HOME/.lmstudio/models/$model_path"
-    if [ -n "$sha256" ]; then
-      if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
-        continue
-      fi
-    elif [ -f "$model_file" ]; then
-      msg "Model already present (no sha256 to verify): $model_id"
+    if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
       continue
     fi
     msg "Downloading LM Studio model: $model_id"
     run_as_target mkdir -p "$(dirname "$model_file")"
     local partial="${model_file}.part"
     run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - "$download_url" --output "$partial"
-    if [ -n "$sha256" ]; then
-      run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"
-    fi
+    run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"
     run_as_target mv "$partial" "$model_file"
   done < <("$(lmla_models_cli)" download-list --catalog "$catalog")
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # lmla_install_model_download_service — install the resumable background download

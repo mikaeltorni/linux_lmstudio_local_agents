@@ -597,6 +597,29 @@ def normalize_custom_profile(spec: dict) -> dict:
     return profile
 
 
+def require_custom_download_sha256(profile: dict) -> None:
+    """Refuse a custom direct-URL download that carries no sha256 pin (fail closed).
+
+    Parameters: profile - a normalized custom model profile.
+    Returns: None.
+    Raises: ValueError: when the profile downloads from an http(s) URL without a
+        sha256. Profiles without a download URL (Hugging Face repo URLs served
+        through ``lms get`` / download_source) keep their existing behavior.
+    """
+    print(f"profile_id={profile.get('id')}, download_url={profile.get('download_url')!r}", file=sys.stderr)
+    url = (profile.get("download_url") or "").strip()
+    if not url:
+        print(None, file=sys.stderr)
+        return
+    parsed = urlparse(url)
+    if parsed.scheme in {"http", "https"} and not (profile.get("sha256") or "").strip():
+        raise ValueError(
+            "custom model download URL requires a sha256 pin "
+            "(set LMSTUDIO_CUSTOM_MODEL_SHA256); refusing to download unverified"
+        )
+    print(None, file=sys.stderr)
+
+
 def custom_install_selection(registry: dict, spec: dict, *, role: str) -> dict:
     """Build an additive selection payload for one consumer-supplied model.
 
@@ -615,6 +638,7 @@ def custom_install_selection(registry: dict, spec: dict, *, role: str) -> dict:
     if role not in {"main", "keep-on"}:
         raise ValueError(f"unsupported custom model role: {role}")
     custom = dict(spec) if spec.get("custom") else normalize_custom_profile(spec)
+    require_custom_download_sha256(custom)
     selected = [
         profile["id"] for profile in profiles(registry)
         if profile.get("default_install") and profile["id"] != custom["id"]
@@ -754,7 +778,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model-key", default="", help="custom-selection: lms model key.")
     parser.add_argument("--download-url", default="", help="custom-selection: GGUF URL.")
     parser.add_argument("--source", default="", help="Hugging Face URL or owner/model@quant.")
-    parser.add_argument("--sha256", default="", help="custom-selection: optional checksum.")
+    parser.add_argument("--sha256", default="", help="custom-selection: sha256 pin; mandatory for direct http(s) download URLs.")
     parser.add_argument(
         "--switch-env-var",
         default=None,
