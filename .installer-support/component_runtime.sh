@@ -649,6 +649,104 @@ EOF
 # Interactive submenu (standalone, on a TTY)
 ###############################################################################
 
+# _isc_rt_manifest_path - echo the manifest.json that pins the sha256 of every
+# support file shipped next to this runtime.
+#
+# Parameters: none.
+# Returns: 0 and the first available manifest path on stdout; 1 when no manifest
+#   exists (callers must then fail closed). ISC_MANIFEST, when set, is
+#   authoritative: a missing file there fails closed, and an empty value is
+#   ignored so it can never disable verification.
+_isc_rt_manifest_path() {
+  printf 'parameters=none\n' >&2
+  local candidate here
+  if [[ -n "${ISC_MANIFEST:-}" ]]; then
+    if [[ -f "$ISC_MANIFEST" ]]; then
+      printf '%s' "$ISC_MANIFEST"
+      printf '0\n' >&2
+      return 0
+    fi
+    isc_log_error "ISC_MANIFEST=$ISC_MANIFEST does not exist — refusing to trust unverified framework files"
+    printf '1\n' >&2
+    return 1
+  fi
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd 2>/dev/null)" || here=""
+  for candidate in \
+      "${ISC_COMPONENT_LIB_DIR:-}/manifest.json" \
+      "${here}/manifest.json" \
+      "${ISC_LOADER_DIR:-}/manifest.json" \
+      "${SCRIPT_DIR:-}/.installer-support/manifest.json"; do
+    [[ -n "$candidate" && -f "$candidate" ]] || continue
+    printf '%s' "$candidate"
+    printf '0\n' >&2
+    return 0
+  done
+  printf '1\n' >&2
+  return 1
+}
+
+# _isc_rt_sha256_file - print the lowercase sha256 hex digest of file $1.
+#
+# Parameters: $1 - path of the file to hash.
+# Returns: 0 and the 64-hex digest on stdout; 1 when the file is unreadable or no
+#   hashing tool is available (fail closed).
+_isc_rt_sha256_file() {
+  printf 'file=%s\n' "$1" >&2
+  local file="$1" digest=""
+  if [[ -f "$file" ]] && command -v sha256sum >/dev/null 2>&1; then
+    digest="$(sha256sum -- "$file" 2>/dev/null | awk '{print $1}')"
+  elif [[ -f "$file" ]] && command -v python3 >/dev/null 2>&1; then
+    digest="$(python3 -c 'import hashlib,sys
+print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$file" 2>/dev/null)"
+  fi
+  if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+    printf '1\n' >&2
+    return 1
+  fi
+  printf '%s' "$digest"
+  printf '0\n' >&2
+  return 0
+}
+
+# _isc_rt_verify_sha256 - verify file $1 against the manifest.json sha256 pin
+# recorded for support name $2.
+#
+# Parameters: $1 - file to verify; $2 - support file name in manifest.json.
+# Returns: 0 when the digest matches the pin; 1 on any failure (fail closed — a
+#   missing manifest, missing pin, or empty pin never disables verification).
+_isc_rt_verify_sha256() {
+  printf 'file=%s name=%s\n' "$1" "$2" >&2
+  local file="$1" name="$2" manifest expected actual
+  manifest="$(_isc_rt_manifest_path)" || {
+    isc_log_error "no manifest.json available to verify $name — refusing to source unverified content"
+    printf '1\n' >&2
+    return 1
+  }
+  if command -v python3 >/dev/null 2>&1; then
+    expected="$(python3 -c 'import json,sys
+data = json.load(open(sys.argv[1]))
+pin = data.get("files", {}).get(sys.argv[2], "")
+print(pin if isinstance(pin, str) else "")' "$manifest" "$name" 2>/dev/null)"
+  elif command -v jq >/dev/null 2>&1; then
+    expected="$(jq -r --arg name "$name" '.files[$name] // ""' "$manifest" 2>/dev/null)"
+  else
+    expected="$(sed -n 's/.*"'"$name"'"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]\{64\}\)".*/\1/p' "$manifest" 2>/dev/null | head -n 1)"
+  fi
+  if [[ ! "$expected" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    isc_log_error "manifest.json has no sha256 pin for $name — refusing to source unverified content"
+    printf '1\n' >&2
+    return 1
+  fi
+  actual="$(_isc_rt_sha256_file "$file")" || { printf '1\n' >&2; return 1; }
+  if [[ "$actual" != "${expected,,}" ]]; then
+    isc_log_error "sha256 mismatch for $name: manifest pins $expected but $file hashes to $actual"
+    printf '1\n' >&2
+    return 1
+  fi
+  printf '0\n' >&2
+  return 0
+}
+
 # Locate and source the shared menu engine, downloading it if necessary.
 #
 # Looks next to this runtime file first (the vendored copy), then falls back to
@@ -667,16 +765,31 @@ _isc_load_menu() {
     # shellcheck source=/dev/null
     source "$dir/component_menu.sh" && return 0
   done
-  local raw="${ISC_MENU_RAW_URL:-https://raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions/master/component_menu.sh}"
+  # Pin the download to the reviewed framework commit recorded as this package's
+  # manifest.json source_revision (resolved to its full commit SHA).
+  local raw="${ISC_MENU_RAW_URL:-https://raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions/fc8b05173636feb83878a05d123fa2c62c24a330/component_menu.sh}"
   isc_log_debug "menu engine not found locally — downloading from $raw"
   local tmp
   tmp="$(mktemp 2>/dev/null)" || { isc_log_error "mktemp failed while fetching menu engine"; return 1; }
+  local downloaded=0
   if command -v curl >/dev/null 2>&1 && curl -fsSL "$raw" -o "$tmp" 2>/dev/null; then
-    # shellcheck source=/dev/null
-    source "$tmp" && { rm -f "$tmp"; return 0; }
+    downloaded=1
   elif command -v wget >/dev/null 2>&1 && wget -qO "$tmp" "$raw" 2>/dev/null; then
-    # shellcheck source=/dev/null
-    source "$tmp" && { rm -f "$tmp"; return 0; }
+    downloaded=1
+  fi
+  if [[ "$downloaded" == 1 ]]; then
+    # The downloaded engine must match its manifest.json sha256 pin before it is
+    # sourced; verification fails closed when no manifest or pin is available.
+    if _isc_rt_verify_sha256 "$tmp" component_menu.sh; then
+      # shellcheck source=/dev/null
+      source "$tmp" && { rm -f "$tmp"; return 0; }
+      rm -f "$tmp"
+      isc_log_error "sourcing the verified menu engine failed"
+      return 1
+    fi
+    rm -f "$tmp"
+    isc_log_error "downloaded component_menu.sh failed manifest sha256 verification — refusing to source it"
+    return 1
   fi
   rm -f "$tmp"
   isc_log_error "could not load menu engine (no local copy and download failed)"
