@@ -53,7 +53,7 @@ app on another volume, and use the same value with `bash install.sh --detect`.
 The core reports a failed llmster installation before configuring serving.
 
 This subsystem used to live inside
-`agent_command_center`; it
+`linux_agent_command_center`; it
 now lives here as the single source of truth for local model serving. Agent
 Codex/Claude setup and `linux_programming_setup` expose consumer-facing model
 choices that delegate here; Agent Command Center only consumes the running
@@ -128,7 +128,7 @@ Installs and runs **standalone**; siblings below only enhance it.
   exposes Qwen3.8-27B and custom switchable coding models;
   [`linux_programming_setup`](https://github.com/mikaeltorni/linux_programming_setup)
   exposes VibeThinker and custom switch-free autocomplete models; and
-  `agent_command_center`
+  `linux_agent_command_center`
   talks to the resulting service. None is required for this repo to function.
 
 See the [public MT Stack project guide](https://github.com/mikaeltorni/mt_stack#related-linux-setup-projects) for standalone installation options.

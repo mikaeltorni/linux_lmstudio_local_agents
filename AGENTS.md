@@ -3,7 +3,7 @@
 This repository owns LM Studio local-agent serving: installing the LM Studio
 AppImage/CLI, running the headless OpenAI-compatible server as a systemd user
 service, and managing the local GGUF model registry + switch/keep-on/main logic.
-It was extracted from `agent_command_center` and is the single source of truth
+It was extracted from `linux_agent_command_center` and is the single source of truth
 for local model serving.
 
 ## Where things live
@@ -36,5 +36,5 @@ needs no session restart.
 
 A missing sibling repository must never block installation. The component
 framework is resolved from a sibling checkout or downloaded on demand. Consumers
-(`agent_command_center`, `linux_programming_setup`) depend on this repo, not the
+(`linux_agent_command_center`, `linux_programming_setup`) depend on this repo, not the
 other way around.
