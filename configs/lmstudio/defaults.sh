@@ -7,7 +7,7 @@
 # daemon defaults plus fallbacks for the boot script.
 
 # ── LM Studio application ─────────────────────────────────────────────────────
-LM_STUDIO_VERSION="0.4.16-2"
+LM_STUDIO_VERSION="0.4.21-2"
 
 # Filesystem layout — single source of truth for where the LM Studio CLI (`lms`)
 # is installed. The boot script and any consumer that bakes the path into a

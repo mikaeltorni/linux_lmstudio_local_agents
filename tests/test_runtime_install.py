@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -308,6 +309,24 @@ def test_default_app_version_tracks_current_stable_linux_release():
     source = LIBRARY.read_text(encoding="utf-8")
 
     assert 'LM_STUDIO_VERSION:-0.4.21-2' in source
+
+
+def test_defaults_sh_version_matches_appimage_pin():
+    """configs/lmstudio/defaults.sh must not drift from the AppImage version pin.
+
+    Parameters: none.
+    Returns: None.
+    """
+    defaults = (ROOT / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
+    match = re.search(r'^LM_STUDIO_VERSION="([^"]+)"', defaults, re.MULTILINE)
+    assert match, "LM_STUDIO_VERSION missing from configs/lmstudio/defaults.sh"
+    pin = re.search(r"LM_STUDIO_VERSION:-([^}\"]+)", LIBRARY.read_text(encoding="utf-8"))
+    assert pin, "LM_STUDIO_VERSION fallback pin missing from lib/lm_studio.sh"
+    assert match.group(1) == pin.group(1), (
+        f"configs/lmstudio/defaults.sh LM_STUDIO_VERSION={match.group(1)} "
+        f"drifted from the lib/lm_studio.sh AppImage pin {pin.group(1)}"
+    )
+    print(None)
 
 
 def test_app_install_provides_node_for_advanced_model_loading():

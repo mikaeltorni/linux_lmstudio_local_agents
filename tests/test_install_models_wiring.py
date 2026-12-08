@@ -11,6 +11,7 @@ component preserves that customized catalog instead of clobbering it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -472,7 +473,7 @@ def test_custom_model_env_without_sha256_is_refused(tmp_path):
     print(None)
 
 
-GOOD_MODEL_SHA256 = __import__("hashlib").sha256(b"good-model-content").hexdigest()
+GOOD_MODEL_SHA256 = hashlib.sha256(b"good-model-content").hexdigest()
 
 
 def _fake_models_cli(path: Path) -> Path:
@@ -488,9 +489,34 @@ def _fake_models_cli(path: Path) -> Path:
     return cli
 
 
-def _run_download(home: Path, call: str) -> subprocess.CompletedProcess:
-    """Source lib/lm_studio.sh with stubs and drive lmla_download_models."""
-    fake_cli = _fake_models_cli(home)
+def _fake_models_cli_mismatch(path: Path, wrong_sha256: str) -> Path:
+    """Write a fake lmstudio-models CLI emitting one pinned row with a wrong sha256.
+
+    Parameters: path - directory for the fake CLI; wrong_sha256 - digest that does
+        not match the content the curl stub serves.
+    Returns: path to the executable fake CLI.
+    """
+    cli = path / "fake-lmstudio-models-mismatch"
+    cli.write_text(
+        "#!/bin/sh\n"
+        "printf 'bad-model\\037https://example.com/bad.gguf\\037\\037bad-model/bad.gguf\\037"
+        f"{wrong_sha256}\\n'\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    return cli
+
+
+def _run_download(
+    home: Path, call: str, cli: Path | None = None
+) -> subprocess.CompletedProcess:
+    """Source lib/lm_studio.sh with stubs and drive lmla_download_models.
+
+    Parameters: home - isolated target home; call - shell snippet to run after
+        sourcing; cli - optional fake models CLI to use instead of the default.
+    Returns: the completed installer process.
+    """
+    fake_cli = cli if cli is not None else _fake_models_cli(home)
     script = f"""
 set -uo pipefail
 TARGET_USER="$USER"
@@ -533,6 +559,30 @@ def test_inline_download_refuses_direct_url_without_sha256(tmp_path):
     assert not (models / "my-model/my-model.gguf.part").exists()
     good = models / "good-model/good.gguf"
     assert good.read_bytes() == b"good-model-content"
+    print(None)
+
+
+def test_inline_download_fails_closed_on_sha256_mismatch(tmp_path):
+    """lmla_download_models never installs a download that fails its sha256 pin.
+
+    The inline sync path must fail closed like scripts/lmstudio_download_models.sh:
+    on mismatch the unverified .part is removed, the run exits non-zero, and no
+    model file is moved into place.
+
+    Parameters: tmp_path - isolated target home with a fake models CLI.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    wrong_sha = hashlib.sha256(b"not-the-pinned-content").hexdigest()
+    cli = _fake_models_cli_mismatch(tmp_path, wrong_sha)
+    proc = _run_download(tmp_path, "lmla_download_models; exit $?", cli=cli)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert "sha256 mismatch for bad-model" in proc.stderr, proc.stderr
+    calls = (tmp_path / "curl-calls").read_text(encoding="utf-8").splitlines()
+    assert calls == ["called"], calls
+    models = tmp_path / ".lmstudio/models"
+    assert not (models / "bad-model/bad.gguf").exists()
+    assert not (models / "bad-model/bad.gguf.part").exists()
     print(None)
 
 
