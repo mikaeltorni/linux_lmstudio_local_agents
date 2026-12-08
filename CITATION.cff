@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: If you use Linux LM Studio Local Agents, please cite this repository.
+title: Linux LM Studio Local Agents
+type: software
+authors:
+- given-names: Mikael
+  family-names: Törni
+repository-code: https://github.com/mikaeltorni/linux_lmstudio_local_agents
+license: MIT
+abstract: Linux LM Studio Local Agents is an LM Studio server installer that runs a local OpenAI-compatible service and manages
+  GGUF model selection for Ubuntu developers.
+keywords:
+- lm-studio
+- gguf
+- model-serving
