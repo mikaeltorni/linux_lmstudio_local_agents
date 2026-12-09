@@ -22,14 +22,14 @@ LMLA_CONFIG_DIR="$LMLA_DIR/configs/lmstudio"
 # or hostile environment variable can never weaken or disable verification.
 # sha256 of https://lmstudio.ai/install.sh, the official LM Studio daemon
 # installer that install_lmstudio_daemon downloads and executes.
-LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="f246c6bba95bff7e916efdbfcf99c39742d5b6110b6b92ea9dca9c04af0abf3d"
+LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="7542a1836332ff11c600662776821ff08e3bb0e6a24ca9ef602e5853633b3c91"
 # sha256 of the pinned rustup-init 1.29.3 bootstrap binaries per architecture.
 RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"
 RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"
 # sha256 of the pinned LM Studio x64 AppImage for LM_STUDIO_VERSION.
 LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"
 # Daemon (llmster) release the pinned installer must itself pin (APP_VERSION).
-LMSTUDIO_DAEMON_VERSION="0.1.4-1"
+LMSTUDIO_DAEMON_VERSION="0.1.5-1"
 
 # Installed-asset locations on the target user's machine.
 lmla_target_config_dir() { printf '%s\n' "$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio"; }

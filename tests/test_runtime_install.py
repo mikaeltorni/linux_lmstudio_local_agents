@@ -108,7 +108,7 @@ def test_broken_lms_is_reinstalled_with_official_daemon_installer(tmp_path):
     fake_installer.write_text(
         """#!/bin/sh
 set -eu
-APP_VERSION="0.1.4-1"
+APP_VERSION="0.1.5-1"
 mkdir -p "$HOME/.lmstudio/bin"
 printf '#!/bin/sh\nexit 0\n' > "$HOME/.lmstudio/bin/lms"
 chmod 0755 "$HOME/.lmstudio/bin/lms"
@@ -248,7 +248,7 @@ def test_daemon_creates_its_private_workspace_as_target_user(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    installer_body = b'#!/bin/sh\nAPP_VERSION="0.1.4-1"\n: > "$HOME/installed"\n'
+    installer_body = b'#!/bin/sh\nAPP_VERSION="0.1.5-1"\n: > "$HOME/installed"\n'
     installer_hash = hashlib.sha256(installer_body).hexdigest()
     result = run_bash(
         f"""
@@ -266,7 +266,7 @@ run_as_target() {{
     *" mktemp "*) command "$@" ;;
     *" curl "*)
       local destination="${{@: -1}}"
-      printf '#!/bin/sh\\nAPP_VERSION=\\"0.1.4-1\\"\\n: > "$HOME/installed"\\n' > "$destination"
+      printf '#!/bin/sh\\nAPP_VERSION=\\"0.1.5-1\\"\\n: > "$HOME/installed"\\n' > "$destination"
       ;;
     *) command "$@" ;;
   esac
@@ -606,11 +606,11 @@ def test_daemon_installer_pins_are_plain_constants():
     print("parameters=none")
     source = LIBRARY.read_text(encoding="utf-8")
     assert (
-        'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="f246c6bba95bff7e916efdbfcf99c39742d5b6110b6b92ea9dca9c04af0abf3d"'
+        'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="7542a1836332ff11c600662776821ff08e3bb0e6a24ca9ef602e5853633b3c91"'
         in source
     )
     assert 'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="${' not in source
-    assert 'LMSTUDIO_DAEMON_VERSION="0.1.4-1"' in source
+    assert 'LMSTUDIO_DAEMON_VERSION="0.1.5-1"' in source
     assert 'LMSTUDIO_DAEMON_VERSION="${' not in source
     assert "https://lmstudio.ai/install.sh" in source
     print(None)
@@ -656,7 +656,7 @@ if install_lmstudio_daemon; then exit 0; else exit "$?"; fi
 
 FAKE_DAEMON_INSTALLER = (
     b'#!/bin/sh\n'
-    b'APP_VERSION="0.1.4-1"\n'
+    b'APP_VERSION="0.1.5-1"\n'
     b'printf "%s" "$LMSTUDIO_DAEMON_VERSION" > "$HOME/daemon-version"\n'
     b': > "$HOME/lms-works"\n'
 )
@@ -696,7 +696,7 @@ def test_daemon_installer_override_url_requires_a_matching_override_hash(tmp_pat
         tmp_path, FAKE_DAEMON_INSTALLER, url="https://mirror.test/install.sh", pin="MATCH"
     )
     assert ok.returncode == 0, (ok.stdout, ok.stderr)
-    assert (tmp_path / "daemon-version").read_text(encoding="utf-8") == "0.1.4-1"
+    assert (tmp_path / "daemon-version").read_text(encoding="utf-8") == "0.1.5-1"
     print(None)
 
 
@@ -712,6 +712,6 @@ def test_daemon_installer_refuses_when_app_version_pin_is_missing(tmp_path):
         tmp_path, unpinned, url="https://mirror.test/install.sh", pin="MATCH"
     )
     assert result.returncode == 1, (result.stdout, result.stderr)
-    assert "APP_VERSION=0.1.4-1" in result.stdout + result.stderr
+    assert "APP_VERSION=0.1.5-1" in result.stdout + result.stderr
     assert not (tmp_path / "lms-works").exists()
     print(None)
