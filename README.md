@@ -50,6 +50,8 @@ runs the official llmster installer as the target desktop user. The root
 installer makes the full extracted app tree readable and traversable, including
 the resources needed by the GUI. Set `LMSTUDIO_APP_INSTALL_DIR` to place the
 app on another volume, and use the same value with `bash install.sh --detect`.
+The llmster bootstrap is pinned to version `0.1.5-1`. The installer verifies
+the downloaded script’s SHA-256 and embedded version before it runs.
 The core reports a failed llmster installation before configuring serving.
 
 This subsystem used to live inside
