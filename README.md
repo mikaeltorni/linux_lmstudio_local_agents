@@ -191,15 +191,65 @@ Direct Hugging Face weights use the `owner/repo/file.gguf` folder layout that
 LM Studio indexes. Re-select a custom model installed with an older version to
 update its catalog path. The existing weight stays on disk.
 
+## Environment variables
+
+Serving defaults come from `configs/lmstudio/defaults.sh` (the single source
+of truth, sourced by `install.sh` and the boot script):
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `LM_STUDIO_VERSION` | `0.4.21-2` | LM Studio AppImage version. |
+| `LMSTUDIO_APP_INSTALL_DIR` | `/opt/lm-studio` | AppImage install directory (root-owned). |
+| `LMSTUDIO_APP_WRAPPER_PATH` | `/usr/local/bin/lm-studio` | Wrapper command path (root-owned). |
+| `LMSTUDIO_APPIMAGE_SHA256` | pinned; empty **refuses** the app install | AppImage checksum (fail-closed). |
+| `LMSTUDIO_DAEMON_INSTALLER_URL` / `LMSTUDIO_DAEMON_INSTALLER_SHA256` | pinned llmster/`lms` bundle `0.1.5-1` | Daemon installer; an override URL requires a matching pin. |
+| `LMSTUDIO_BIN_DIR` | `~/.lmstudio/bin` | Where the `lms` CLI is installed. |
+| `LMSTUDIO_MODELS_DIR` | `~/.lmstudio/models` | GGUF weights directory. |
+| `LMSTUDIO_DOWNLOAD_MODELS` | `1` (`0` = offline/test) | Whether the installer downloads models. |
+| `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | Wait after `lms daemon up` before loading. |
+| `LMSTUDIO_DAEMON_MAX_ATTEMPTS` | `12` | Daemon-up readiness polls. |
+| `LMSTUDIO_ENABLE_LOCAL_SERVICE` | `1` | Install/enable the user serve unit. |
+| `LMSTUDIO_USER_SERVICE_NAME` | `lmstudio-serve.service` | systemd user unit name. |
+| `LMSTUDIO_DOWNLOAD_SERVICE_NAME` | `lmstudio-model-download.service` | Background download unit. |
+| `LMSTUDIO_CUDA_VISIBLE_DEVICES` | unset | GPU visibility for the server. |
+| `LMSTUDIO_LLM_RUNTIME_ALIAS` | `llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1` | llama.cpp runtime LM Studio loads. |
+| `LMSTUDIO_SERVER_START_EXTRA` | unset | Extra flags for `lms server start`. |
+| `LMSTUDIO_BOOT_CONTEXT` / `LMSTUDIO_BOOT_GPU` / `LMSTUDIO_BOOT_PARALLEL` | `131072` / `max` / `1` | Fallback boot flags when a model profile omits them. |
+| `LMSTUDIO_MAIN_MODEL` | unset | Model key written to `90-lmstudio.conf` and `selected-model`. |
+| `LMSTUDIO_MODEL_CATALOG` | `~/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json` | Deployed profile catalog. |
+| `LMSTUDIO_INSTALL_MODELS` / `LMSTUDIO_ADD_MODELS` | unset | Non-interactive model install/add lists (consumer installers). |
+| `LMSTUDIO_ADD_CUSTOM_MODEL` | `0` | `1` adds one custom model via `LMSTUDIO_CUSTOM_MODEL_{NAME,KEY,URL,SHA256,SWITCH_ENV_VAR,ROLE}`. |
+| `LMSTUDIO_USE_VIBETHINKER` / `LMSTUDIO_USE_QWEN3_8_27B` | unset | Per-model enable switches. |
+| `LMS_CLI` | `~/.lmstudio/bin/lms` | `lms` binary override for `lmstudio-model`. |
+| `LMLA_INTERACTIVE` | unset | Interactive menu behavior override. |
+
+## Configuration files and services
+
+| Path | Purpose |
+| --- | --- |
+| `~/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json` | Deployed model catalog (schema_version 15; profiles `vibethinker`, `qwen3.8-27b` with switch env vars, keep-on and default-main flags). |
+| `~/.config/lm-studio/serve.env` | Server environment written by the core. |
+| `~/.config/lm-studio/selected-model` | Persisted active model key (`lmstudio-model` state file). |
+| `~/.local/share/environment.d/90-lmstudio.conf` | `LMSTUDIO_MAIN_MODEL=` for login shells. |
+| `~/.config/systemd/user/lmstudio-serve.service` | Headless OpenAI-compatible server unit. |
+| `~/.config/systemd/user/lmstudio-model-download.service` | Background model download unit. |
+| `~/.local/bin/lmstudio-model`, `lmstudio-models`, `lmstudio-snippets`, `lmstudio-install-menu`, `lmstudio-boot.sh`, `lmstudio-sdk-loader.mjs` | Installed CLI tools. |
+
 ## Tooling
 
-- `lmstudio-model <id>\|--restore` — switch the active GPU-resident model and
-  persist the choice (used by the boot service and the per-model switch vars).
-- `lmstudio-install-menu` reads the model checklist and writes the selection JSON. `lmstudio-model PROFILE` switches the loaded model and prints its model key.
-- `lmstudio-snippets` is the Rust catalog helper for selection payloads, switch-command lists, and boot load-key resolution.
-- `lmstudio-models` is the Rust registry command (`Cargo.toml`, `src/`). It
-  prints active-main, keep-on, boot-load, download-list, default-plan,
-  apply-selection, custom-selection, profile-from-source, and upgrade-catalog.
+- `lmstudio-model PROFILE|--restore [--catalog PATH] [--state-file PATH]` —
+  switch the active GPU-resident model and persist the choice (used by the
+  boot service and the per-model switch vars); prints the model key. `LMS_CLI`
+  overrides the `lms` binary.
+- `lmstudio-install-menu --catalog PATH` reads the model checklist and writes the
+  selection JSON. `lmstudio-model PROFILE` switches the loaded model and prints its model key.
+- `lmstudio-snippets` is the Rust catalog helper: `selection-from-ids`,
+  `additive-selection`, `switch-commands`, `stale-commands`, `resolve-load-key`.
+- `lmstudio-models` is the Rust registry command (`Cargo.toml`, `src/`):
+  `active-main`, `keep-on`, `boot-load`, `download-list`, `default-plan`,
+  `apply-selection`, `custom-selection`, `profile-from-source`, `upgrade-catalog`
+  (flags `--catalog`, `--shipped-catalog`, `--selection`, `--name`, `--model-key`,
+  `--download-url`, `--source`, `--sha256`, `--switch-env-var`, `--role`).
   [`scripts/lmstudio_models.py`](scripts/lmstudio_models.py) remains as a
   tested Python implementation and a Rust parity reference.
 - The installed interactive menu uses [`src/menu.rs`](src/menu.rs) and
@@ -275,6 +325,7 @@ are the same IDs used by the terminal menu and programmatic actions.
 | `bash install.sh` | Open component selection on a terminal; use the default/config selection otherwise. |
 | `bash install.sh --help` | Show accepted options (`-h` is equivalent). |
 | `bash install.sh --list-components` | Print component IDs, labels and defaults. |
+| `bash install.sh --list-startup-components` | Print app startup metadata (`id<TAB>desktop<TAB>default`) for the master menu's `[S]` action. |
 | `bash install.sh --default` | Apply default-on components. |
 | `bash install.sh --all` | Apply every component. |
 | `bash install.sh --select ID,...` | Apply exactly the named components. |
