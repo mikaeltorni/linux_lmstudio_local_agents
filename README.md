@@ -119,6 +119,11 @@ At runtime the active main model is resolved by precedence: the first model whos
 `switch_env_var` is truthy, else `LMSTUDIO_MAIN_MODEL` when it names a model, else
 `default_main`. Keep-on models are always loaded alongside it.
 
+## Requirements
+
+- **Tested on:** Ubuntu 24.04.5 LTS (x86_64). desktop.
+- An Ubuntu desktop with a systemd user session, and an internet connection — the installer downloads the LM Studio AppImage and the official lms CLI bundle
+
 ## Repository dependencies
 
 Installs and runs **standalone**; siblings below only enhance it.
