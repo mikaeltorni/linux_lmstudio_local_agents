@@ -1,0 +1,219 @@
+//! Boot-load and download-list serialization for the LM Studio boot script.
+//!
+//! Pure record builders over the registry plus a resolved plan; the unit
+//! separator keeps empty fields from shifting columns for shell `read`.
+
+use crate::plan::{autostarts_by_default, ModelPlan};
+use crate::registry::{as_int, find_profile, is_truthy, json_bool, profiles, py_download_value};
+use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashSet};
+use std::env;
+
+/// Boot-load spec fields, in wire order.
+const BOOT_FIELDS: &[&str] = &[
+    "model_key",
+    "load_key",
+    "model_path",
+    "context_length",
+    "gpu",
+    "parallel",
+    "ttl",
+    "identifier",
+    "speculative_draft_mtp",
+    "k_cache_quantization_type",
+    "v_cache_quantization_type",
+    "context_checkpoints",
+    "eval_batch_size",
+    "physical_batch_size",
+    "flash_attention",
+    "offload_kv_cache_to_gpu",
+];
+
+/// Download-list fields, in wire order.
+const DOWNLOAD_FIELDS: &[&str] = &[
+    "id",
+    "download_url",
+    "download_source",
+    "model_path",
+    "sha256",
+];
+
+/// Non-whitespace field separator so Bash preserves empty fields.
+const FIELD_SEPARATOR: char = '\u{1f}';
+
+/// Render a JSON scalar for the boot wire format.
+///
+/// # Arguments
+/// * `value` - the JSON value to render.
+///
+/// # Returns
+/// The scalar string form.
+fn boot_scalar(value: &Value) -> String {
+    match value {
+        Value::Bool(flag) => if *flag { "true" } else { "false" }.to_string(),
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Build the boot-load spec lines for the models active at boot.
+///
+/// # Arguments
+/// * `registry` - the parsed registry.
+/// * `plan` - a resolved plan.
+/// * `env_map` - environment mapping; reads `std::env` when `None`.
+///
+/// # Returns
+/// One unit-separated spec line per active model, or an error message.
+pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Option<&serde_json::Map<String, Value>>) -> Result<Vec<String>, String> {
+    if plan.install_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lookup = |name: &str| -> Option<String> {
+        if let Some(map) = env_map {
+            return map.get(name).and_then(Value::as_str).map(str::to_string);
+        }
+        env::var(name).ok()
+    };
+    let installed: Vec<Value> = profiles(registry)
+        .into_iter()
+        .filter(|profile| {
+            profile
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|pid| plan.install_ids.iter().any(|id| id == pid))
+        })
+        .collect();
+    let mut active: Vec<Value> = installed.iter().filter(|profile| autostarts_by_default(profile)).cloned().collect();
+    for selected in &installed {
+        let pid = selected.get("id").and_then(Value::as_str).unwrap_or("");
+        let var = plan.switch_env_vars.get(pid).and_then(Value::as_str).unwrap_or("");
+        if var.is_empty() || !is_truthy(lookup(var).as_deref()) {
+            continue;
+        }
+        let group = as_int(selected.get("group"));
+        if group != 0 {
+            active.retain(|profile| as_int(profile.get("group")) != group);
+        }
+        if !active.iter().any(|profile| profile.get("id") == selected.get("id")) {
+            active.push(selected.clone());
+        }
+    }
+    let mut lines = Vec::new();
+    let mut seen = HashSet::new();
+    for profile in active {
+        let pid = profile.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        if !seen.insert(pid) {
+            continue;
+        }
+        let model_key = profile.get("model_key").and_then(Value::as_str).unwrap_or("");
+        let load_key = profile.get("load_key").and_then(Value::as_str).filter(|value| !value.is_empty()).unwrap_or(model_key);
+        let identifier = profile.get("identifier").and_then(Value::as_str).filter(|value| !value.is_empty()).unwrap_or(model_key);
+        let spec = json!({
+            "model_key": model_key,
+            "load_key": load_key,
+            "model_path": profile.get("model_path").cloned().unwrap_or(Value::String(String::new())),
+            "context_length": profile.get("context_length").cloned().ok_or("missing context_length")?,
+            "gpu": profile.get("gpu").cloned().ok_or("missing gpu")?,
+            "parallel": profile.get("parallel").cloned().ok_or("missing parallel")?,
+            "ttl": profile.get("ttl").cloned().unwrap_or(json!(0)),
+            "identifier": identifier,
+            "speculative_draft_mtp": profile.get("speculative_draft_mtp").and_then(Value::as_bool).unwrap_or(false),
+            "k_cache_quantization_type": profile.get("k_cache_quantization_type").and_then(Value::as_str).unwrap_or(""),
+            "v_cache_quantization_type": profile.get("v_cache_quantization_type").and_then(Value::as_str).unwrap_or(""),
+            "context_checkpoints": profile.get("context_checkpoints").cloned().unwrap_or(Value::String(String::new())),
+            "eval_batch_size": profile.get("eval_batch_size").cloned().unwrap_or(Value::String(String::new())),
+            "physical_batch_size": profile.get("physical_batch_size").cloned().unwrap_or(Value::String(String::new())),
+            "flash_attention": profile.get("flash_attention").and_then(Value::as_bool).unwrap_or(true),
+            "offload_kv_cache_to_gpu": profile.get("offload_kv_cache_to_gpu").and_then(Value::as_bool).unwrap_or(true),
+        });
+        let line = BOOT_FIELDS
+            .iter()
+            .map(|field| boot_scalar(&spec[field]))
+            .collect::<Vec<_>>()
+            .join(&FIELD_SEPARATOR.to_string());
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
+/// Parse a comma/space separated id list.
+///
+/// # Arguments
+/// * `raw` - the raw environment/list text.
+///
+/// # Returns
+/// The whitespace/comma separated ids.
+pub(crate) fn parse_selection(raw: &str) -> Vec<String> {
+    raw.replace(',', " ")
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// Resolve the installable ids for a selection (or the shipped defaults).
+///
+/// # Arguments
+/// * `registry` - the parsed registry.
+/// * `selected` - explicit ids, or `None`/empty for the `default_install` set.
+///
+/// # Returns
+/// The ids in registry order, or an error naming unknown ids.
+pub(crate) fn installable_ids(registry: &Value, selected: Option<&[String]>) -> Result<Vec<String>, String> {
+    let known: HashSet<String> = profiles(registry)
+        .iter()
+        .filter_map(|profile| profile.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    if let Some(selected) = selected {
+        if !selected.is_empty() {
+            let unknown: BTreeSet<_> = selected
+                .iter()
+                .filter(|pid| !known.contains(pid.as_str()))
+                .cloned()
+                .collect();
+            if !unknown.is_empty() {
+                return Err(format!("unknown model ids: {unknown:?}"));
+            }
+            let wanted: HashSet<_> = selected.iter().cloned().collect();
+            return Ok(profiles(registry)
+                .into_iter()
+                .filter_map(|profile| profile.get("id").and_then(Value::as_str).map(str::to_string))
+                .filter(|pid| wanted.contains(pid))
+                .collect());
+        }
+    }
+    Ok(profiles(registry)
+        .into_iter()
+        .filter(|profile| json_bool(profile.get("default_install")))
+        .filter_map(|profile| profile.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect())
+}
+
+/// Build the download-list lines for the installable models that have a source.
+///
+/// # Arguments
+/// * `registry` - the parsed registry.
+/// * `selected` - explicit ids, or `None`/empty for the `default_install` set.
+///
+/// # Returns
+/// One unit-separated line per downloadable model.
+pub(crate) fn download_specs(registry: &Value, selected: Option<&[String]>) -> Result<Vec<String>, String> {
+    let mut lines = Vec::new();
+    for pid in installable_ids(registry, selected)? {
+        let Some(profile) = find_profile(registry, &pid) else { continue };
+        let has_url = profile.get("download_url").and_then(Value::as_str).is_some_and(|value| !value.is_empty());
+        let has_source = profile.get("download_source").and_then(Value::as_str).is_some_and(|value| !value.is_empty());
+        if !(has_url || has_source) {
+            continue;
+        }
+        let line = DOWNLOAD_FIELDS
+            .iter()
+            .map(|field| py_download_value(profile.get(field).unwrap_or(&Value::String(String::new()))))
+            .collect::<Vec<_>>()
+            .join(&FIELD_SEPARATOR.to_string());
+        lines.push(line);
+    }
+    Ok(lines)
+}
