@@ -109,6 +109,127 @@ lmla_models_cli() {
   printf '%s\n' "$LMLA_DIR/target/release/lmstudio-models"
 }
 
+# lmla_appimage_url_arch - AppImage download architecture for this host.
+# Parameters: none.
+# Returns: prints x64, or aarch64 on arm64 hosts.
+lmla_appimage_url_arch() {
+  local arch="x64"
+  [ "$(dpkg --print-architecture)" = "arm64" ] && arch="aarch64"
+  printf '%s\n' "$arch"
+}
+
+# lmla_appimage_sha256_for_arch - pinned sha256 for the given AppImage architecture.
+# Fail closed: x64 uses the plain pin constant; other architectures must supply
+# their own valid 64-hex pin via LMSTUDIO_APPIMAGE_SHA256 (empty prints nothing).
+# Parameters: arch - architecture from lmla_appimage_url_arch.
+# Returns: prints the pinned sha256 for the architecture, or an empty line.
+lmla_appimage_sha256_for_arch() {
+  local arch="$1"
+  local pin=""
+  if [ "$arch" = "x64" ]; then
+    pin="$LMSTUDIO_APPIMAGE_X64_SHA256"
+  else
+    pin="${LMSTUDIO_APPIMAGE_SHA256:-}"
+  fi
+  printf '%s\n' "$pin"
+}
+
+# lmla_download_verified_appimage - download the AppImage and verify the pinned
+# sha256 before it is executed or extracted (fail closed).
+# Parameters: url - download URL; sha256 - pinned hash; dest - output file path.
+# Returns: zero when the downloaded file matches the pin, nonzero otherwise.
+lmla_download_verified_appimage() {
+  printf 'parameters=url=%s sha256=%s dest=%s\n' "$1" "$2" "$3" >&2
+  local url="$1" sha256="$2" dest="$3"
+  msg "Downloading LM Studio from $url..."
+  curl -fL "$url" -o "$dest"
+  if ! printf '%s  %s\n' "$sha256" "$dest" | sha256sum --check --status; then
+    msg "LM Studio AppImage sha256 mismatch for $url; refusing to install the unverified download"
+    printf '1\n' >&2
+    return 1
+  fi
+  chmod +x "$dest"
+  printf '0\n' >&2
+  return 0
+}
+
+# lmla_extract_appimage - extract a verified AppImage into its temp directory.
+# Parameters: appimage - executable AppImage path; tmpdir - extraction directory.
+# Returns: prints the squashfs-root path on success; nonzero with no output otherwise.
+lmla_extract_appimage() {
+  printf 'parameters=appimage=%s tmpdir=%s\n' "$1" "$2" >&2
+  local appimage="$1" tmpdir="$2"
+  if ! (cd "$tmpdir" && "$appimage" --appimage-extract >/dev/null 2>&1); then
+    msg "LM Studio AppImage extraction failed" >&2
+    printf '1\n' >&2
+    return 1
+  fi
+  local extracted="$tmpdir/squashfs-root"
+  if [ ! -d "$extracted" ]; then
+    msg "LM Studio AppImage extraction produced no squashfs-root" >&2
+    printf '1\n' >&2
+    return 1
+  fi
+  printf '%s\n' "$extracted"
+}
+
+# lmla_stage_appimage_tree - copy the extracted tree into a world-readable
+# staging directory carrying the version marker.
+# Parameters: extracted - squashfs-root path; staging - staging directory; version - version string.
+# Returns: zero when the staged tree has an executable entry point, nonzero otherwise.
+lmla_stage_appimage_tree() {
+  printf 'parameters=extracted=%s staging=%s version=%s\n' "$1" "$2" "$3" >&2
+  local extracted="$1" staging="$2" version="$3"
+  mkdir -p "$staging"
+  if ! cp -a "$extracted/." "$staging/" || ! chmod -R a+rX -- "$staging"; then
+    printf '1\n' >&2
+    return 1
+  fi
+  if ! test -x "$staging/lm-studio" && ! test -x "$staging/AppRun"; then
+    msg "LM Studio extraction is missing an executable entry point" >&2
+    printf '1\n' >&2
+    return 1
+  fi
+  printf '%s\n' "$version" > "$staging/.lmstudio-local-agents-version"
+  printf '0\n' >&2
+  return 0
+}
+
+# lmla_publish_staging_dir - swap the staged tree into the live install directory,
+# restoring the previous tree when the swap fails.
+# Parameters: staging - staged tree; install_dir - live install directory; previous - rollback path.
+# Returns: zero when the staged tree is live, nonzero otherwise.
+lmla_publish_staging_dir() {
+  printf 'parameters=staging=%s install_dir=%s previous=%s\n' "$1" "$2" "$3" >&2
+  local staging="$1" install_dir="$2" previous="$3"
+  if [ -e "$install_dir" ]; then
+    mv "$install_dir" "$previous"
+  fi
+  if ! mv "$staging" "$install_dir"; then
+    [ ! -e "$previous" ] || mv "$previous" "$install_dir"
+    printf '1\n' >&2
+    return 1
+  fi
+  rm -rf "$previous"
+  printf '0\n' >&2
+  return 0
+}
+
+# lmla_write_app_wrapper - write the wrapper script that execs the installed app entry.
+# Parameters: install_dir - live install directory; wrapper_path - wrapper script path.
+# Returns: prints the chosen app entry point.
+lmla_write_app_wrapper() {
+  local install_dir="$1" wrapper_path="$2"
+  local app_entry="$install_dir/lm-studio"
+  [ -x "$app_entry" ] || app_entry="$install_dir/AppRun"
+  cat > "$wrapper_path" <<EOF
+#!/bin/bash
+exec "$app_entry" "\$@"
+EOF
+  chmod +x "$wrapper_path"
+  printf '%s\n' "$app_entry"
+}
+
 # Install or repair desktop-user access to the shared LM Studio application tree.
 # Parameters: none.
 # Returns: zero on success or user-mode deferral, nonzero on installation failure.
@@ -138,80 +259,47 @@ install_lm_studio_app() {
   apt_install curl unzip wget xdg-utils nodejs
   local tmpdir
   tmpdir="$(mktemp -d)" || { printf '1\n' >&2; return 1; }
-  local url_arch="x64"
-  [ "$(dpkg --print-architecture)" = "arm64" ] && url_arch="aarch64"
-  local url="https://installers.lmstudio.ai/linux/${url_arch}/${version}/LM-Studio-${version}-${url_arch}.AppImage"
+  local url_arch url appimage_sha256
+  url_arch="$(lmla_appimage_url_arch)"
+  url="https://installers.lmstudio.ai/linux/${url_arch}/${version}/LM-Studio-${version}-${url_arch}.AppImage"
   # Fail closed: the downloaded AppImage is verified against a pinned sha256
   # before it is executed or extracted. x64 uses the plain pin constant; other
   # architectures must supply their own valid 64-hex pin via
   # LMSTUDIO_APPIMAGE_SHA256 (an empty value refuses the install).
-  local appimage_sha256=""
-  if [ "$url_arch" = "x64" ]; then
-    appimage_sha256="$LMSTUDIO_APPIMAGE_X64_SHA256"
-  else
-    appimage_sha256="${LMSTUDIO_APPIMAGE_SHA256:-}"
-  fi
+  appimage_sha256="$(lmla_appimage_sha256_for_arch "$url_arch")"
   if ! [[ "$appimage_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
     msg "No pinned sha256 for the LM Studio ${version} ${url_arch} AppImage; refusing to install an unverified download"
     rm -rf "$tmpdir"
     printf '1\n' >&2
     return 1
   fi
-  msg "Downloading LM Studio from $url..."
-  curl -fL "$url" -o "$tmpdir/LMStudio.AppImage"
-  if ! printf '%s  %s\n' "$appimage_sha256" "$tmpdir/LMStudio.AppImage" | sha256sum --check --status; then
-    msg "LM Studio AppImage sha256 mismatch for $url; refusing to install the unverified download"
+  if ! lmla_download_verified_appimage "$url" "$appimage_sha256" "$tmpdir/LMStudio.AppImage"; then
     rm -rf "$tmpdir"
     printf '1\n' >&2
     return 1
   fi
-  chmod +x "$tmpdir/LMStudio.AppImage"
-  if ! (cd "$tmpdir" && ./LMStudio.AppImage --appimage-extract >/dev/null 2>&1); then
-    msg "LM Studio AppImage extraction failed"
+  local extracted
+  if ! extracted="$(lmla_extract_appimage "$tmpdir/LMStudio.AppImage" "$tmpdir")"; then
     rm -rf "$tmpdir"
-    return 1
-  fi
-
-  local extracted="$tmpdir/squashfs-root"
-  if [ ! -d "$extracted" ]; then
-    msg "LM Studio AppImage extraction produced no squashfs-root"
-    rm -rf "$tmpdir"
+    printf '1\n' >&2
     return 1
   fi
 
   local staging="${install_dir}.new.$$"
   local previous="${install_dir}.previous.$$"
   rm -rf "$staging" "$previous"
-  mkdir -p "$staging" "$(dirname "$wrapper_path")"
-  if ! cp -a "$extracted/." "$staging/" || ! chmod -R a+rX -- "$staging"; then
+  mkdir -p "$(dirname "$wrapper_path")"
+  if ! lmla_stage_appimage_tree "$extracted" "$staging" "$version"; then
     rm -rf "$tmpdir" "$staging"
     printf '1\n' >&2
     return 1
   fi
-  if ! test -x "$staging/lm-studio" && ! test -x "$staging/AppRun"; then
-    msg "LM Studio extraction is missing an executable entry point"
+  if ! lmla_publish_staging_dir "$staging" "$install_dir" "$previous"; then
     rm -rf "$tmpdir" "$staging"
+    printf '1\n' >&2
     return 1
   fi
-  printf '%s\n' "$version" > "$staging/.lmstudio-local-agents-version"
-
-  if [ -e "$install_dir" ]; then
-    mv "$install_dir" "$previous"
-  fi
-  if ! mv "$staging" "$install_dir"; then
-    [ ! -e "$previous" ] || mv "$previous" "$install_dir"
-    rm -rf "$tmpdir" "$staging"
-    return 1
-  fi
-  rm -rf "$previous"
-
-  local app_entry="$install_dir/lm-studio"
-  [ -x "$app_entry" ] || app_entry="$install_dir/AppRun"
-  cat > "$wrapper_path" <<EOF
-#!/bin/bash
-exec "$app_entry" "\$@"
-EOF
-  chmod +x "$wrapper_path"
+  lmla_write_app_wrapper "$install_dir" "$wrapper_path" >/dev/null
   rm -rf "$tmpdir"
   msg "LM Studio installed to $install_dir"
   printf '0\n' >&2

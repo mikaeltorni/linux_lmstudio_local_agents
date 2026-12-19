@@ -17,6 +17,102 @@ struct Row {
     group: i64,
 }
 
+/// Whether the menu loop continues after a command.
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Continue,
+    Stop,
+}
+
+/// Apply one menu command to the row state.
+///
+/// # Arguments
+/// * `rows` - mutable menu rows; `command` - the raw command line;
+///   `incoming` - remaining command lines; `writer` - prompt destination.
+///
+/// # Returns
+/// `Flow::Stop` when the loop should end, `Flow::Continue` otherwise.
+fn handle_menu_command<I, W>(
+    rows: &mut Vec<Row>,
+    command: &str,
+    incoming: &mut I,
+    writer: &mut W,
+) -> Flow
+where
+    I: Iterator<Item = String>,
+    W: Write,
+{
+    let low = command.trim().to_ascii_lowercase();
+    if matches!(low.as_str(), "" | "done" | "q" | "ok") {
+        return Flow::Stop;
+    }
+    if matches!(low.as_str(), "a" | "add") {
+        let _ = write!(writer, "\n  Add a model (blank cancels).\n");
+        let Some(source) = incoming.next() else { return Flow::Stop };
+        let source = source.trim();
+        if source.is_empty() {
+            return Flow::Continue;
+        }
+        match custom_profile_from_source(source) {
+            Ok(spec) => add_custom(rows, spec),
+            Err(message) => {
+                let _ = write!(writer, "\n  Could not add model: {message}\n");
+            }
+        }
+        return Flow::Continue;
+    }
+    if low == "all" {
+        for row in rows.iter_mut() {
+            row.install = true;
+        }
+        return Flow::Continue;
+    }
+    if low == "none" {
+        for row in rows.iter_mut() {
+            row.install = false;
+            row.autostart = false;
+        }
+        return Flow::Continue;
+    }
+    if let Some(index) = prefixed_index(&low, &["b", "s"]) {
+        toggle_autostart(rows, index);
+        return Flow::Continue;
+    }
+    if let Some(index) = prefixed_index(&low, &["e"]) {
+        let _ = write!(writer, "    Environment variable (blank disables switching): ");
+        let Some(value) = incoming.next() else { return Flow::Stop };
+        if let Err(message) = set_environment(rows, index, value.trim()) {
+            let _ = write!(writer, "\n  Could not set environment variable: {message}\n");
+        }
+        return Flow::Continue;
+    }
+    if let Some(index) = prefixed_index(&low, &["g"]) {
+        let _ = write!(writer, "    Group number (0 = none): ");
+        let Some(value) = incoming.next() else { return Flow::Stop };
+        if value.trim().chars().all(|ch| ch.is_ascii_digit()) && !value.trim().is_empty() {
+            if let Ok(group) = value.trim().parse::<i64>() {
+                if let Some(row) = rows.get_mut(index.saturating_sub(1)) {
+                    row.group = group;
+                    if let Some(profile) = row.profile.as_mut() {
+                        profile["group"] = json!(group);
+                    }
+                }
+            }
+        } else {
+            let _ = write!(writer, "\n  Group must be a non-negative number.\n");
+        }
+        return Flow::Continue;
+    }
+    if low.chars().all(|ch| ch.is_ascii_digit()) && !low.is_empty() {
+        if let Ok(index) = low.parse::<usize>() {
+            toggle_install(rows, index);
+        }
+        return Flow::Continue;
+    }
+    let _ = write!(writer, "\n  Unrecognized command: {command:?}\n");
+    Flow::Continue
+}
+
 /// Run the menu over catalog profiles and scripted command lines.
 ///
 /// Parameters: profiles - registry profiles; lines - commands, ending at EOF or a blank line.
@@ -32,74 +128,9 @@ where
     loop {
         let _ = write!(writer, "{}", render(&rows));
         let Some(command) = incoming.next() else { break };
-        let low = command.trim().to_ascii_lowercase();
-        if matches!(low.as_str(), "" | "done" | "q" | "ok") {
+        if handle_menu_command(&mut rows, &command, &mut incoming, &mut writer) == Flow::Stop {
             break;
         }
-        if matches!(low.as_str(), "a" | "add") {
-            let _ = write!(writer, "\n  Add a model (blank cancels).\n");
-            let Some(source) = incoming.next() else { break };
-            let source = source.trim();
-            if source.is_empty() {
-                continue;
-            }
-            match custom_profile_from_source(source) {
-                Ok(spec) => add_custom(&mut rows, spec),
-                Err(message) => {
-                    let _ = write!(writer, "\n  Could not add model: {message}\n");
-                }
-            }
-            continue;
-        }
-        if low == "all" {
-            for row in &mut rows {
-                row.install = true;
-            }
-            continue;
-        }
-        if low == "none" {
-            for row in &mut rows {
-                row.install = false;
-                row.autostart = false;
-            }
-            continue;
-        }
-        if let Some(index) = prefixed_index(&low, &["b", "s"]) {
-            toggle_autostart(&mut rows, index);
-            continue;
-        }
-        if let Some(index) = prefixed_index(&low, &["e"]) {
-            let _ = write!(writer, "    Environment variable (blank disables switching): ");
-            let Some(value) = incoming.next() else { break };
-            if let Err(message) = set_environment(&mut rows, index, value.trim()) {
-                let _ = write!(writer, "\n  Could not set environment variable: {message}\n");
-            }
-            continue;
-        }
-        if let Some(index) = prefixed_index(&low, &["g"]) {
-            let _ = write!(writer, "    Group number (0 = none): ");
-            let Some(value) = incoming.next() else { break };
-            if value.trim().chars().all(|ch| ch.is_ascii_digit()) && !value.trim().is_empty() {
-                if let Ok(group) = value.trim().parse::<i64>() {
-                    if let Some(row) = rows.get_mut(index.saturating_sub(1)) {
-                        row.group = group;
-                        if let Some(profile) = row.profile.as_mut() {
-                            profile["group"] = json!(group);
-                        }
-                    }
-                }
-            } else {
-                let _ = write!(writer, "\n  Group must be a non-negative number.\n");
-            }
-            continue;
-        }
-        if low.chars().all(|ch| ch.is_ascii_digit()) && !low.is_empty() {
-            if let Ok(index) = low.parse::<usize>() {
-                toggle_install(&mut rows, index);
-            }
-            continue;
-        }
-        let _ = write!(writer, "\n  Unrecognized command: {command:?}\n");
     }
     selection(&rows)
 }

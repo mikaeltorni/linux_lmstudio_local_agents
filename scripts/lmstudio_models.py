@@ -666,48 +666,13 @@ def custom_install_selection(registry: dict, spec: dict, *, role: str) -> dict:
     }
 
 
-def apply_install_selection(
-    registry: dict,
-    *,
-    selected_ids: list[str],
-    autostart_ids: list[str],
-    main_id: str | None = None,
-    custom_profiles: list[dict] | None = None,
-) -> dict:
-    """Return a copy of the registry rewritten to encode an install selection.
-
-    The returned registry is a drop-in for :func:`default_plan`: its
-    ``default_install`` / ``default_keep_on`` / ``default_main`` flags reflect
-    exactly the user's choices, so every downstream consumer (download list,
-    boot-load, switch commands) follows the selection with no other changes.
-
-    Autostart maps to "loaded at boot": autostarted models become keep-on models
-    and the resolved main model is always loaded too, so a model that is selected
-    but not autostarted is installed and runtime-switchable yet not loaded at
-    boot.
-
-    Args:
-        registry: The base registry (shipped catalog).
-        selected_ids: Profile ids to install. Must be non-empty.
-        autostart_ids: Subset of ``selected_ids`` to load at boot.
-        main_id: Optional explicit default active model; must be selected. When
-            omitted it is derived from the registry's ``default_main`` flag among
-            selected models, else the first autostarted model, else the first
-            selected model.
-        custom_profiles: User-added profiles (already normalized or raw specs)
-            appended to the registry before applying the selection.
-
-    Returns:
-        dict: A new registry dict with updated profiles and flags.
+def _merge_custom_profiles(base_profiles: list[dict], custom_profiles: list[dict] | None) -> set[str]:
+    """Append normalized custom profiles to the profile list, replacing same-id rows. Parameters: base_profiles - mutable registry profile list; custom_profiles - raw or normalized custom specs. Returns: the set of all known profile ids after the merge.
 
     Raises:
-        ValueError: When the selection is empty, names an unknown id, or
-            autostarts a model that is not selected.
+        ValueError: When a raw custom spec fails normalize_custom_profile.
     """
-    import copy
-
-    new_registry = copy.deepcopy(registry)
-    base_profiles = new_registry.setdefault("profiles", [])
+    print(f"base_profile_count={len(base_profiles)}, custom_profiles={len(custom_profiles or [])}", file=sys.stderr)
     known = {p["id"] for p in base_profiles}
     for spec in custom_profiles or []:
         profile = spec if spec.get("custom") else normalize_custom_profile(spec)
@@ -716,7 +681,17 @@ def apply_install_selection(
             base_profiles[:] = [p for p in base_profiles if p["id"] != profile["id"]]
         base_profiles.append(profile)
         known.add(profile["id"])
+    print(f"return={len(known)} known ids", file=sys.stderr)
+    return known
 
+
+def _validate_selection_ids(known: set[str], selected_ids: list[str], autostart_ids: list[str]) -> tuple[set[str], set[str]]:
+    """Validate the selection against the known profile ids. Parameters: known - all profile ids in the merged registry; selected_ids - requested install ids; autostart_ids - requested boot ids. Returns: the (selected_set, autostart_set) pair.
+
+    Raises:
+        ValueError: When a selected id is unknown or an autostart id is not selected.
+    """
+    print(f"known={sorted(known)}, selected_ids={selected_ids}, autostart_ids={autostart_ids}", file=sys.stderr)
     selected = [pid for pid in selected_ids]
     unknown = [pid for pid in selected if pid not in known]
     if unknown:
@@ -726,13 +701,24 @@ def apply_install_selection(
     extra = autostart_set - selected_set
     if extra:
         raise ValueError(f"autostart models not selected for install: {sorted(extra)}")
+    print(f"return=selected={len(selected_set)}, autostart={len(autostart_set)}", file=sys.stderr)
+    return selected_set, autostart_set
 
-    order = [p["id"] for p in base_profiles]
-    autostart_ordered = [pid for pid in order if pid in autostart_set]
 
-    # An empty selection is the "core only" choice: no installs, no main, no
-    # boot models. apply_install_selection stays total so a user who picks zero
-    # models never crashes the installer.
+def _resolve_main_id(
+    base_profiles: list[dict],
+    selected_set: set[str],
+    autostart_ordered: list[str],
+    order: list[str],
+    main_id: str | None,
+) -> str | None:
+    """Resolve the default main model id for a non-empty selection. Parameters: base_profiles - merged profile list; selected_set - installed ids; autostart_ordered - autostart ids in registry order; order - all ids in registry order; main_id - optional explicit choice that must be selected. Returns: the resolved main id, or None for an empty selection.
+
+    Precedence: the explicit ``main_id`` when selected, else the selected profile
+    flagged ``default_main``, else the first autostarted model, else the first
+    selected model.
+    """
+    print(f"selected_set={sorted(selected_set)}, main_id={main_id}", file=sys.stderr)
     resolved_main = None
     if selected_set:
         if main_id and main_id in selected_set:
@@ -744,7 +730,23 @@ def apply_install_selection(
                     break
         if resolved_main is None:
             resolved_main = autostart_ordered[0] if autostart_ordered else next(pid for pid in order if pid in selected_set)
+    print(f"return={resolved_main}", file=sys.stderr)
+    return resolved_main
 
+
+def _apply_selection_flags(
+    base_profiles: list[dict],
+    selected_set: set[str],
+    autostart_set: set[str],
+    resolved_main: str | None,
+) -> None:
+    """Rewrite each profile's default_* flags to encode the selection. Parameters: base_profiles - merged profile list; selected_set - installed ids; autostart_set - boot ids; resolved_main - the resolved main id. Returns: None.
+
+    Autostarted models become keep-on models and the resolved main model is
+    always loaded too, so a selected-but-not-autostarted model is installed and
+    runtime-switchable yet not loaded at boot.
+    """
+    print(f"selected={len(selected_set)}, autostart={len(autostart_set)}, resolved_main={resolved_main}", file=sys.stderr)
     keep_on = {pid for pid in autostart_set if pid != resolved_main}
     for profile in base_profiles:
         pid = profile["id"]
@@ -752,16 +754,49 @@ def apply_install_selection(
         profile["default_keep_on"] = pid in keep_on
         profile["default_main"] = pid == resolved_main
         profile["default_startup"] = pid in autostart_set
+    print("return=None", file=sys.stderr)
+
+
+def apply_install_selection(
+    registry: dict,
+    *,
+    selected_ids: list[str],
+    autostart_ids: list[str],
+    main_id: str | None = None,
+    custom_profiles: list[dict] | None = None,
+) -> dict:
+    """Return a copy of the registry rewritten to encode an install selection. Parameters: registry - the base registry (shipped catalog); selected_ids - profile ids to install; autostart_ids - subset of ``selected_ids`` to load at boot; main_id - optional explicit default active model, derived from ``default_main``/first autostarted/first selected when omitted; custom_profiles - user-added profiles appended before applying the selection. Returns: a new registry dict whose ``default_install``/``default_keep_on``/``default_main`` flags reflect exactly the user's choices, so every downstream consumer (download list, boot-load, switch commands) follows the selection.
+
+    Raises:
+        ValueError: When the selection names an unknown id or autostarts a model
+            that is not selected.
+    """
+    print(f"selected_ids={selected_ids}, autostart_ids={autostart_ids}, main_id={main_id}, custom_count={len(custom_profiles or [])}", file=sys.stderr)
+    new_registry = copy.deepcopy(registry)
+    base_profiles = new_registry.setdefault("profiles", [])
+    known = _merge_custom_profiles(base_profiles, custom_profiles)
+    selected_set, autostart_set = _validate_selection_ids(known, selected_ids, autostart_ids)
+
+    order = [p["id"] for p in base_profiles]
+    autostart_ordered = [pid for pid in order if pid in autostart_set]
+
+    # An empty selection is the "core only" choice: no installs, no main, no
+    # boot models. apply_install_selection stays total so a user who picks zero
+    # models never crashes the installer.
+    resolved_main = _resolve_main_id(base_profiles, selected_set, autostart_ordered, order, main_id)
+    _apply_selection_flags(base_profiles, selected_set, autostart_set, resolved_main)
+    print(f"return={len(base_profiles)} profiles", file=sys.stderr)
     return new_registry
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entry point used by the boot script, the downloader, and inspection.
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser. Parameters: none. Returns: the configured ArgumentParser covering every subcommand flag.
 
     The ``download-list`` command honors the ``LMSTUDIO_INSTALL_MODELS``
     environment variable (a comma/space separated list of model ids) so a
     consumer like linux_programming_setup can request only the vibethinker model.
     """
+    print("parameters=none", file=sys.stderr)
     parser = argparse.ArgumentParser(description="LM Studio local-agent model resolution.")
     parser.add_argument(
         "command",
@@ -788,40 +823,70 @@ def main(argv: list[str] | None = None) -> int:
         "--role", choices=["main", "keep-on"], default="main",
         help="custom-selection: runtime role.",
     )
-    args = parser.parse_args(argv)
+    print("return=parser", file=sys.stderr)
+    return parser
 
-    registry = load_registry(args.catalog)
-    if args.command == "upgrade-catalog":
-        if args.shipped_catalog is None:
-            parser.error("upgrade-catalog requires --shipped-catalog")
-        print(json.dumps(upgrade_catalog(registry, load_registry(args.shipped_catalog)), indent=2))
-        return 0
-    if args.command == "profile-from-source":
-        print(json.dumps(custom_profile_from_source(args.source), indent=2))
-        return 0
-    if args.command == "custom-selection":
-        spec = custom_profile_from_source(args.source) if args.source else {
-            "name": args.name, "model_key": args.model_key,
-            "download_url": args.download_url, "sha256": args.sha256,
-        }
-        if args.switch_env_var is not None:
-            spec["switch_env_var"] = args.switch_env_var
-        print(json.dumps(custom_install_selection(registry, spec, role=args.role), indent=2))
-        return 0
-    if args.command == "apply-selection":
-        raw = (args.selection.read_text(encoding="utf-8") if args.selection
-               else sys.stdin.read())
-        choice = json.loads(raw or "{}")
-        customized = apply_install_selection(
-            registry,
-            selected_ids=choice.get("selected_ids", []),
-            autostart_ids=choice.get("autostart_ids", []),
-            main_id=choice.get("main_id"),
-            custom_profiles=choice.get("custom_profiles", []),
-        )
-        print(json.dumps(customized, indent=2))
-        return 0
 
+def _cmd_upgrade_catalog(args: argparse.Namespace, registry: dict, parser: argparse.ArgumentParser) -> int:
+    """Run the upgrade-catalog command. Parameters: args - parsed CLI namespace; registry - the installed catalog; parser - the CLI parser for error reporting. Returns: exit code 0.
+    """
+    print(f"shipped_catalog={args.shipped_catalog}", file=sys.stderr)
+    if args.shipped_catalog is None:
+        parser.error("upgrade-catalog requires --shipped-catalog")
+    print(json.dumps(upgrade_catalog(registry, load_registry(args.shipped_catalog)), indent=2))
+    print("return=0", file=sys.stderr)
+    return 0
+
+
+def _cmd_profile_from_source(args: argparse.Namespace) -> int:
+    """Run the profile-from-source command. Parameters: args - parsed CLI namespace. Returns: exit code 0.
+    """
+    print(f"source={args.source}", file=sys.stderr)
+    print(json.dumps(custom_profile_from_source(args.source), indent=2))
+    print("return=0", file=sys.stderr)
+    return 0
+
+
+def _cmd_custom_selection(args: argparse.Namespace, registry: dict) -> int:
+    """Run the custom-selection command. Parameters: args - parsed CLI namespace; registry - the user's current catalog. Returns: exit code 0.
+    """
+    print(f"name={args.name}, model_key={args.model_key}, role={args.role}", file=sys.stderr)
+    spec = custom_profile_from_source(args.source) if args.source else {
+        "name": args.name, "model_key": args.model_key,
+        "download_url": args.download_url, "sha256": args.sha256,
+    }
+    if args.switch_env_var is not None:
+        spec["switch_env_var"] = args.switch_env_var
+    print(json.dumps(custom_install_selection(registry, spec, role=args.role), indent=2))
+    print("return=0", file=sys.stderr)
+    return 0
+
+
+def _cmd_apply_selection(args: argparse.Namespace, registry: dict) -> int:
+    """Run the apply-selection command, reading the payload from --selection or stdin. Parameters: args - parsed CLI namespace; registry - the base registry. Returns: exit code 0.
+    """
+    print(f"selection={args.selection}", file=sys.stderr)
+    raw = (args.selection.read_text(encoding="utf-8") if args.selection
+           else sys.stdin.read())
+    choice = json.loads(raw or "{}")
+    customized = apply_install_selection(
+        registry,
+        selected_ids=choice.get("selected_ids", []),
+        autostart_ids=choice.get("autostart_ids", []),
+        main_id=choice.get("main_id"),
+        custom_profiles=choice.get("custom_profiles", []),
+    )
+    print(json.dumps(customized, indent=2))
+    print("return=0", file=sys.stderr)
+    return 0
+
+
+def _run_plan_command(args: argparse.Namespace, registry: dict) -> int:
+    """Run one of the default-plan-based commands. Parameters: args - parsed CLI namespace; registry - the loaded registry. Returns: exit code 0.
+
+    Handles active-main, keep-on, boot-load, download-list, and default-plan.
+    """
+    print(f"command={args.command}", file=sys.stderr)
     plan = default_plan(registry)
     if args.command == "active-main":
         if plan.install_ids:
@@ -838,7 +903,30 @@ def main(argv: list[str] | None = None) -> int:
             print(DOWNLOAD_FIELD_SEPARATOR.join(str(spec[field]) for field in DOWNLOAD_FIELDS))
     else:
         print(json.dumps(plan.as_dict(), indent=2, sort_keys=True))
+    print("return=0", file=sys.stderr)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point used by the boot script, the downloader, and inspection. Parameters: argv - argument list without the program name, or None for sys.argv. Returns: the process exit code (0 on success).
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+
+    registry = load_registry(args.catalog)
+    if args.command == "upgrade-catalog":
+        result = _cmd_upgrade_catalog(args, registry, parser)
+    elif args.command == "profile-from-source":
+        result = _cmd_profile_from_source(args)
+    elif args.command == "custom-selection":
+        result = _cmd_custom_selection(args, registry)
+    elif args.command == "apply-selection":
+        result = _cmd_apply_selection(args, registry)
+    else:
+        result = _run_plan_command(args, registry)
+    print(f"return={result}", file=sys.stderr)
+    return result
 
 
 if __name__ == "__main__":
