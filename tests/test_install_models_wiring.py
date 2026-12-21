@@ -3,7 +3,7 @@
 
 Sources the library with stubbed installer helpers and a throwaway TARGET_HOME,
 then drives install_models down the non-interactive consumer path
-(LMSTUDIO_INSTALL_MODELS) to prove the end-to-end effect: a customized catalog
+(LMLA_INSTALL_MODELS) to prove the end-to-end effect: a customized catalog
 is written into the user's config encoding exactly the selected models, switch
 commands are generated only for installed switchable models, and the serve
 component preserves that customized catalog instead of clobbering it.
@@ -80,7 +80,7 @@ need_cmd() {{ command -v "$1" >/dev/null 2>&1; }}
 reload_systemd_daemon() {{ :; }}
 enable_systemd_service() {{ :; }}
 systemctl() {{ :; }}
-export LMSTUDIO_DOWNLOAD_MODELS=0
+export LMLA_DOWNLOAD_MODELS=0
 {install_models_env}
 source "{ROOT}/lib/lm_studio.sh"
 {call}
@@ -96,10 +96,10 @@ def _catalog(home: Path) -> dict:
 
 
 def test_consumer_selection_writes_customized_catalog(tmp_path):
-    """LMSTUDIO_INSTALL_MODELS installs only the named models in the catalog."""
+    """LMLA_INSTALL_MODELS installs only the named models in the catalog."""
     proc = _run(
         tmp_path,
-        'export LMSTUDIO_INSTALL_MODELS="vibethinker qwen3.8-27b"',
+        'export LMLA_INSTALL_MODELS="vibethinker qwen3.8-27b"',
         call="install_models",
     )
     assert proc.returncode == 0, proc.stderr
@@ -121,7 +121,7 @@ def test_fresh_additive_consumer_installs_only_requested_model(tmp_path):
     """An additive request on a clean home must not inherit every shipped default."""
     proc = _run(
         tmp_path,
-        'export LMSTUDIO_ADD_MODELS="qwen3.8-27b"\nexport LMSTUDIO_MAIN_MODEL="qwen3.8-27b"',
+        'export LMLA_ADD_MODELS="qwen3.8-27b"\nexport LMLA_MAIN_MODEL="qwen3.8-27b"',
         call="install_models",
     )
     assert proc.returncode == 0, proc.stderr
@@ -136,7 +136,7 @@ def test_serve_preserves_customized_catalog(tmp_path):
     """Running serve after a customized models install must not reset the catalog."""
     first = _run(
         tmp_path,
-        'export LMSTUDIO_INSTALL_MODELS="vibethinker"',
+        'export LMLA_INSTALL_MODELS="vibethinker"',
         call="install_models",
     )
     assert first.returncode == 0, first.stderr
@@ -158,7 +158,7 @@ def test_fresh_core_service_catalog_selects_no_models(tmp_path):
 
     second = _run(
         tmp_path,
-        'export LMSTUDIO_ADD_MODELS="vibethinker"',
+        'export LMLA_ADD_MODELS="vibethinker"',
         call="install_models",
     )
     assert second.returncode == 0, second.stderr
@@ -192,7 +192,7 @@ def test_empty_selection_writes_core_only_catalog(tmp_path):
 
 
 def test_additive_selection_preserves_existing_custom_models(tmp_path):
-    """LMSTUDIO_ADD_MODELS adds requested ids without dropping custom selections."""
+    """LMLA_ADD_MODELS adds requested ids without dropping custom selections."""
     custom_selection = (
         "lmla_install_assets\n"
         "lmla_write_selected_catalog '{\"selected_ids\":[\"my-model\"],"
@@ -205,7 +205,7 @@ def test_additive_selection_preserves_existing_custom_models(tmp_path):
 
     second = _run(
         tmp_path,
-        'export LMSTUDIO_ADD_MODELS="qwen3.8-27b"\nexport LMSTUDIO_MAIN_MODEL="qwen3.8-27b"',
+        'export LMLA_ADD_MODELS="qwen3.8-27b"\nexport LMLA_MAIN_MODEL="qwen3.8-27b"',
         call="install_models",
     )
     assert second.returncode == 0, second.stderr
@@ -222,13 +222,13 @@ def test_custom_model_environment_adds_main_profile(tmp_path):
         tmp_path,
         "\n".join(
             [
-                'export LMSTUDIO_ADD_CUSTOM_MODEL=1',
-                'export LMSTUDIO_CUSTOM_MODEL_NAME="My Agent"',
-                'export LMSTUDIO_CUSTOM_MODEL_KEY="my-agent"',
-                'export LMSTUDIO_CUSTOM_MODEL_URL="https://example.com/my-agent.gguf"',
-                f'export LMSTUDIO_CUSTOM_MODEL_SHA256="{"e" * 64}"',
-                'export LMSTUDIO_CUSTOM_MODEL_SWITCH_ENV_VAR="USE_MY_AGENT"',
-                'export LMSTUDIO_CUSTOM_MODEL_ROLE="main"',
+                'export LMLA_ADD_CUSTOM_MODEL=1',
+                'export LMLA_CUSTOM_MODEL_NAME="My Agent"',
+                'export LMLA_CUSTOM_MODEL_KEY="my-agent"',
+                'export LMLA_CUSTOM_MODEL_URL="https://example.com/my-agent.gguf"',
+                f'export LMLA_CUSTOM_MODEL_SHA256="{"e" * 64}"',
+                'export LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR="USE_MY_AGENT"',
+                'export LMLA_CUSTOM_MODEL_ROLE="main"',
             ]
         ),
         call="install_models",
@@ -246,9 +246,9 @@ def test_hugging_face_source_environment_uses_lm_studio_download_metadata(tmp_pa
     proc = _run(
         tmp_path,
         "\n".join([
-            "export LMSTUDIO_ADD_CUSTOM_MODEL=1",
-            'export LMSTUDIO_CUSTOM_MODEL_SOURCE="owner/model-GGUF@Q4_K_M"',
-            'export LMSTUDIO_CUSTOM_MODEL_ROLE="main"',
+            "export LMLA_ADD_CUSTOM_MODEL=1",
+            'export LMLA_CUSTOM_MODEL_SOURCE="owner/model-GGUF@Q4_K_M"',
+            'export LMLA_CUSTOM_MODEL_ROLE="main"',
         ]),
         call="install_models",
     )
@@ -328,10 +328,10 @@ def test_downloads_run_in_background_not_inline(tmp_path):
         tmp_path,
         "\n".join(
             [
-                'export LMSTUDIO_INSTALL_MODELS="vibethinker"',
+                'export LMLA_INSTALL_MODELS="vibethinker"',
                 # Re-enable downloads (the harness defaults them off) to exercise
                 # the real, non-test-skipped path.
-                "export LMSTUDIO_DOWNLOAD_MODELS=1",
+                "export LMLA_DOWNLOAD_MODELS=1",
             ]
         ),
         call="install_models",
@@ -364,7 +364,7 @@ def test_updated_model_selection_restarts_running_download(tmp_path):
     for selection in ("vibethinker", "vibethinker qwen3.8-27b"):
         process = _run(
             tmp_path,
-            f'{mock}\nexport LMSTUDIO_INSTALL_MODELS="{selection}" LMSTUDIO_DOWNLOAD_MODELS=1',
+            f'{mock}\nexport LMLA_INSTALL_MODELS="{selection}" LMLA_DOWNLOAD_MODELS=1',
             call="install_models",
         )
         assert process.returncode == 0, process.stderr
@@ -376,14 +376,14 @@ def test_updated_model_selection_restarts_running_download(tmp_path):
 
 
 def test_sync_override_downloads_inline(tmp_path):
-    """LMSTUDIO_DOWNLOAD_MODELS_SYNC=1 forces the blocking inline path (no service)."""
+    """LMLA_DOWNLOAD_MODELS_SYNC=1 forces the blocking inline path (no service)."""
     proc = _run(
         tmp_path,
         "\n".join(
             [
-                'export LMSTUDIO_INSTALL_MODELS="vibethinker"',
-                "export LMSTUDIO_DOWNLOAD_MODELS=0",  # skip the actual curl
-                "export LMSTUDIO_DOWNLOAD_MODELS_SYNC=1",
+                'export LMLA_INSTALL_MODELS="vibethinker"',
+                "export LMLA_DOWNLOAD_MODELS=0",  # skip the actual curl
+                "export LMLA_DOWNLOAD_MODELS_SYNC=1",
             ]
         ),
         call="install_models",
@@ -417,7 +417,7 @@ def test_uninstall_models_removes_assets_when_nothing_else_needs_them(tmp_path):
     """With no serve unit present the helpers are still fully cleaned up."""
     proc = _run(
         tmp_path,
-        'export LMSTUDIO_INSTALL_MODELS="qwen3.8-27b"',
+        'export LMLA_INSTALL_MODELS="qwen3.8-27b"',
         call="install_models\nuninstall_models",
     )
     assert proc.returncode == 0, proc.stderr
@@ -447,7 +447,7 @@ def test_uninstall_models_keeps_assets_for_core_serving_without_receipts(tmp_pat
 
 
 def test_custom_model_env_without_sha256_is_refused(tmp_path):
-    """A custom http(s) URL with an empty LMSTUDIO_CUSTOM_MODEL_SHA256 fails closed.
+    """A custom http(s) URL with an empty LMLA_CUSTOM_MODEL_SHA256 fails closed.
 
     Parameters: tmp_path - isolated target home.
     Returns: None.
@@ -457,11 +457,11 @@ def test_custom_model_env_without_sha256_is_refused(tmp_path):
         tmp_path,
         "\n".join(
             [
-                "export LMSTUDIO_ADD_CUSTOM_MODEL=1",
-                'export LMSTUDIO_CUSTOM_MODEL_NAME="My Agent"',
-                'export LMSTUDIO_CUSTOM_MODEL_KEY="my-agent"',
-                'export LMSTUDIO_CUSTOM_MODEL_URL="https://example.com/my-agent.gguf"',
-                'export LMSTUDIO_CUSTOM_MODEL_ROLE="main"',
+                "export LMLA_ADD_CUSTOM_MODEL=1",
+                'export LMLA_CUSTOM_MODEL_NAME="My Agent"',
+                'export LMLA_CUSTOM_MODEL_KEY="my-agent"',
+                'export LMLA_CUSTOM_MODEL_URL="https://example.com/my-agent.gguf"',
+                'export LMLA_CUSTOM_MODEL_ROLE="main"',
             ]
         ),
         call="install_models",
@@ -524,7 +524,7 @@ TARGET_HOME="{home}"
 run_as_target() {{ "$@"; }}
 msg() {{ printf '%s\\n' "$*" >&2; }}
 log() {{ :; }}
-export LMSTUDIO_DOWNLOAD_MODELS=1
+export LMLA_DOWNLOAD_MODELS=1
 export LMLA_MODELS_CLI={str(fake_cli)!r}
 source "{ROOT}/lib/lm_studio.sh"
 curl() {{
@@ -614,9 +614,9 @@ def test_background_download_script_refuses_direct_url_without_sha256(tmp_path):
     env = {
         "HOME": str(tmp_path),
         "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "LMSTUDIO_CATALOG": str(catalog),
-        "LMSTUDIO_MODELS_DIR": str(tmp_path / "models"),
-        "LMSTUDIO_MODELS_CLI": str(fake_cli),
+        "LMLA_CATALOG": str(catalog),
+        "LMLA_MODELS_DIR": str(tmp_path / "models"),
+        "LMLA_MODELS_CLI": str(fake_cli),
     }
     proc = subprocess.run(
         ["bash", str(ROOT / "scripts" / "lmstudio_download_models.sh")],

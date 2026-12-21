@@ -1,12 +1,12 @@
 {
   "schema_version": 15,
-  "main_env_var": "LMSTUDIO_MAIN_MODEL",
+  "main_env_var": "LMLA_MAIN_MODEL",
   "documentation": {
     "lms_load": "https://lmstudio.ai/docs/cli/models (lms load)",
     "lms_server_start": "https://lmstudio.ai/docs/cli/serve/server-start",
     "headless_llmster": "https://lmstudio.ai/docs/developer/core/headless_llmster",
     "ttl_jit": "https://lmstudio.ai/docs/developer/core/ttl-and-auto-evict",
-    "notes": "Simple profiles mirror `lms load` flags. Advanced KV-cache and checkpoint fields use the official LM Studio SDK helper because the CLI does not expose them. switch_env_var switches the active main model when set truthy; default_keep_on models stay loaded; default_main is the model LMSTUDIO_MAIN_MODEL and the default active slot resolve to."
+    "notes": "Simple profiles mirror `lms load` flags. Advanced KV-cache and checkpoint fields use the official LM Studio SDK helper because the CLI does not expose them. switch_env_var switches the active main model when set truthy; default_keep_on models stay loaded; default_main is the model LMLA_MAIN_MODEL and the default active slot resolve to."
   },
   "lms_load_option_reference": {
     "model_key": "Argument to lms load / served id (e.g. qwen3.8-27b).",
@@ -22,7 +22,7 @@
     "switch_env_var": "Environment variable that, when truthy, makes this the active main model.",
     "default_install": "Selected for installation in the default (non-interactive) install.",
     "default_keep_on": "Kept loaded at all times (not part of the switchable main slot).",
-    "default_main": "The default active main model and the target of LMSTUDIO_MAIN_MODEL.",
+    "default_main": "The default active main model and the target of LMLA_MAIN_MODEL.",
     "default_startup": "Autoloaded into memory at boot. When omitted, falls back to default_keep_on || default_main. Set false to ship a model installed-but-idle while keeping it runtime-switchable via its switch_env_var.",
     "install_policy_schema": "Optional schema that introduced an install/main default. Older installed catalogs adopt the shipped install, keep-on, and main choices once; choices made at or after this schema remain preserved.",
     "startup_policy_schema": "Optional schema that introduced a startup default. Older installed catalogs adopt the shipped default_startup once; choices made at or after this schema remain preserved."
@@ -45,7 +45,7 @@
       "ttl": 0,
       "identifier": "",
       "yes": true,
-      "switch_env_var": "LMSTUDIO_USE_VIBETHINKER",
+      "switch_env_var": "LMLA_USE_VIBETHINKER",
       "default_install": false,
       "default_keep_on": false,
       "default_main": false,
@@ -76,7 +76,7 @@
       "ttl": 0,
       "identifier": "qwen3.8-27b",
       "yes": true,
-      "switch_env_var": "LMSTUDIO_USE_QWEN3_8_27B",
+      "switch_env_var": "LMLA_USE_QWEN3_8_27B",
       "default_install": false,
       "default_keep_on": false,
       "default_main": true,

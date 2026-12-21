@@ -57,7 +57,7 @@ def test_registry_requires_profiles(tmp_path):
 
 def test_main_env_var_default_and_value(registry, tmp_path):
     """main_env_var reads the registry value, with a safe fallback."""
-    assert lm.main_env_var(registry) == "LMSTUDIO_MAIN_MODEL"
+    assert lm.main_env_var(registry) == "LMLA_MAIN_MODEL"
     minimal = tmp_path / "m.json"
     minimal.write_text(json.dumps({"profiles": []}), encoding="utf-8")
     assert lm.main_env_var(lm.load_registry(minimal)) == lm.DEFAULT_MAIN_ENV_VAR
@@ -77,7 +77,7 @@ def test_default_plan_has_no_models_until_one_is_selected(registry):
     assert plan.install_ids == ()
     assert plan.keep_on_ids == ()
     assert plan.main_id == ""
-    assert plan.main_env_var == "LMSTUDIO_MAIN_MODEL"
+    assert plan.main_env_var == "LMLA_MAIN_MODEL"
     assert plan.switch_env_vars == {}
 
 
@@ -103,7 +103,7 @@ def test_resolve_active_main_switch_var_wins(registry):
         keep_on_ids=[],
         main_id="qwen3.8-27b",
     )
-    active = lm.resolve_active_main(registry, plan, env={"LMSTUDIO_USE_VIBETHINKER": "1"})
+    active = lm.resolve_active_main(registry, plan, env={"LMLA_USE_VIBETHINKER": "1"})
     assert active["model_key"] == "vibethinker-1.5b"
 
 
@@ -116,40 +116,40 @@ def test_resolve_active_main_switch_var_precedence_is_registry_order(registry):
         main_id="qwen3.8-27b",
     )
     active = lm.resolve_active_main(
-        registry, plan, env={"LMSTUDIO_USE_VIBETHINKER": "yes", "LMSTUDIO_USE_QWEN3_8_27B": "on"}
+        registry, plan, env={"LMLA_USE_VIBETHINKER": "yes", "LMLA_USE_QWEN3_8_27B": "on"}
     )
     assert active["model_key"] == "vibethinker-1.5b"
 
 
 def test_resolve_active_main_main_env_var_names_model(registry):
-    """LMSTUDIO_MAIN_MODEL selects an installed model when no switch var is set."""
+    """LMLA_MAIN_MODEL selects an installed model when no switch var is set."""
     plan = lm.build_plan(
         registry,
         install_ids=["vibethinker", "qwen3.8-27b"],
         keep_on_ids=[],
         main_id="qwen3.8-27b",
     )
-    active = lm.resolve_active_main(registry, plan, env={"LMSTUDIO_MAIN_MODEL": "vibethinker"})
+    active = lm.resolve_active_main(registry, plan, env={"LMLA_MAIN_MODEL": "vibethinker"})
     assert active["model_key"] == "vibethinker-1.5b"
 
 
 def test_resolve_active_main_switch_var_beats_main_env_var(registry):
-    """A per-model switch var takes precedence over LMSTUDIO_MAIN_MODEL."""
+    """A per-model switch var takes precedence over LMLA_MAIN_MODEL."""
     plan = lm.build_plan(
         registry, install_ids=["qwen3.8-27b"], keep_on_ids=[], main_id="qwen3.8-27b"
     )
     active = lm.resolve_active_main(
-        registry, plan, env={"LMSTUDIO_MAIN_MODEL": "vibethinker", "LMSTUDIO_USE_QWEN3_8_27B": "1"}
+        registry, plan, env={"LMLA_MAIN_MODEL": "vibethinker", "LMLA_USE_QWEN3_8_27B": "1"}
     )
     assert active["model_key"] == "qwen3.8-27b"
 
 
 def test_resolve_active_main_ignores_uninstalled_main_env_target(registry):
-    """An LMSTUDIO_MAIN_MODEL that names an uninstalled model is ignored."""
+    """An LMLA_MAIN_MODEL that names an uninstalled model is ignored."""
     plan = lm.build_plan(
         registry, install_ids=["qwen3.8-27b"], keep_on_ids=[], main_id="qwen3.8-27b"
     )
-    active = lm.resolve_active_main(registry, plan, env={"LMSTUDIO_MAIN_MODEL": "vibethinker"})
+    active = lm.resolve_active_main(registry, plan, env={"LMLA_MAIN_MODEL": "vibethinker"})
     assert active["model_key"] == "qwen3.8-27b"
 
 
@@ -158,8 +158,8 @@ def test_falsey_switch_var_does_not_switch(registry):
     plan = lm.build_plan(
         registry, install_ids=["qwen3.8-27b"], keep_on_ids=[], main_id="qwen3.8-27b"
     )
-    assert lm.resolve_active_main(registry, plan, env={"LMSTUDIO_USE_VIBETHINKER": "0"})["model_key"] == "qwen3.8-27b"
-    assert lm.resolve_active_main(registry, plan, env={"LMSTUDIO_USE_VIBETHINKER": ""})["model_key"] == "qwen3.8-27b"
+    assert lm.resolve_active_main(registry, plan, env={"LMLA_USE_VIBETHINKER": "0"})["model_key"] == "qwen3.8-27b"
+    assert lm.resolve_active_main(registry, plan, env={"LMLA_USE_VIBETHINKER": ""})["model_key"] == "qwen3.8-27b"
 
 
 def test_build_plan_rejects_empty_install(registry):
@@ -193,10 +193,10 @@ def test_build_plan_switch_var_override(registry):
         install_ids=["vibethinker", "qwen3.8-27b"],
         keep_on_ids=[],
         main_id="qwen3.8-27b",
-        switch_env_vars={"vibethinker": "LMSTUDIO_BACKUP"},
+        switch_env_vars={"vibethinker": "LMLA_BACKUP"},
     )
-    assert plan.switch_env_vars["vibethinker"] == "LMSTUDIO_BACKUP"
-    assert lm.resolve_active_main(registry, plan, env={"LMSTUDIO_BACKUP": "1"})["model_key"] == "vibethinker-1.5b"
+    assert plan.switch_env_vars["vibethinker"] == "LMLA_BACKUP"
+    assert lm.resolve_active_main(registry, plan, env={"LMLA_BACKUP": "1"})["model_key"] == "vibethinker-1.5b"
 
 
 def test_cli_active_main_and_keep_on(registry, capsys):
@@ -209,7 +209,7 @@ def test_cli_active_main_and_keep_on(registry, capsys):
 
 def test_cli_boot_load_serializes_explicit_qwen_selection(capsys, monkeypatch, tmp_path):
     """Explicit Qwen boot records use lowercase booleans accepted by the shell loader."""
-    monkeypatch.setenv("LMSTUDIO_USE_QWEN3_8_27B", "1")
+    monkeypatch.setenv("LMLA_USE_QWEN3_8_27B", "1")
     selected = lm.apply_install_selection(
         lm.load_registry(CATALOG),
         selected_ids=["qwen3.8-27b"],
@@ -342,7 +342,7 @@ def test_boot_load_specs_follows_switch_var(registry):
     plan = lm.build_plan(
         registry, install_ids=["qwen3.8-27b"], keep_on_ids=[], main_id="qwen3.8-27b"
     )
-    specs = lm.boot_load_specs(registry, plan, env={"LMSTUDIO_USE_QWEN3_8_27B": "1"})
+    specs = lm.boot_load_specs(registry, plan, env={"LMLA_USE_QWEN3_8_27B": "1"})
     assert [spec["model_key"] for spec in specs] == ["qwen3.8-27b"]
     assert specs[0]["gpu"] == "max"
     assert specs[0]["context_length"] == 98304
@@ -394,8 +394,8 @@ def test_download_specs_only_vibethinker(registry):
 
 
 def test_cli_download_list_honors_env(registry, capsys, monkeypatch):
-    """download-list restricts output to LMSTUDIO_INSTALL_MODELS when set."""
-    monkeypatch.setenv("LMSTUDIO_INSTALL_MODELS", "vibethinker")
+    """download-list restricts output to LMLA_INSTALL_MODELS when set."""
+    monkeypatch.setenv("LMLA_INSTALL_MODELS", "vibethinker")
     assert lm.main(["download-list", "--catalog", str(CATALOG)]) == 0
     lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert len(lines) == 1
@@ -404,7 +404,7 @@ def test_cli_download_list_honors_env(registry, capsys, monkeypatch):
 
 def test_cli_download_list_default_is_empty(registry, capsys, monkeypatch):
     """Without an explicit selection, download-list does not include Qwen."""
-    monkeypatch.delenv("LMSTUDIO_INSTALL_MODELS", raising=False)
+    monkeypatch.delenv("LMLA_INSTALL_MODELS", raising=False)
     assert lm.main(["download-list", "--catalog", str(CATALOG)]) == 0
     lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert lines == []
@@ -412,7 +412,7 @@ def test_cli_download_list_default_is_empty(registry, capsys, monkeypatch):
 
 def test_download_list_preserves_empty_catalog_source(registry, capsys, monkeypatch):
     """An explicitly selected Qwen retains its empty source field for downloaders."""
-    monkeypatch.setenv("LMSTUDIO_INSTALL_MODELS", "qwen3.8-27b")
+    monkeypatch.setenv("LMLA_INSTALL_MODELS", "qwen3.8-27b")
     assert lm.main(["download-list", "--catalog", str(CATALOG)]) == 0
     fields = capsys.readouterr().out.splitlines()[0].split(lm.DOWNLOAD_FIELD_SEPARATOR)
     assert len(fields) == 5
@@ -426,7 +426,7 @@ def test_download_list_preserves_empty_catalog_source(registry, capsys, monkeypa
 def test_slugify_and_switch_env_var():
     """Free-text names become safe slugs and switch variables."""
     assert lm.slugify_id("My Cool Model 7B!") == "my-cool-model-7b"
-    assert lm.switch_env_var_for("my-cool-model-7b") == "LMSTUDIO_USE_MY_COOL_MODEL_7B"
+    assert lm.switch_env_var_for("my-cool-model-7b") == "LMLA_USE_MY_COOL_MODEL_7B"
 
 
 def test_normalize_custom_profile_derives_fields():
@@ -437,7 +437,7 @@ def test_normalize_custom_profile_derives_fields():
         "download_url": "https://example.com/repo/TinyLlama-1B.gguf?download=true",
     })
     assert profile["id"] == "tiny-llama-1b"
-    assert profile["switch_env_var"] == "LMSTUDIO_USE_TINY_LLAMA_1B"
+    assert profile["switch_env_var"] == "LMLA_USE_TINY_LLAMA_1B"
     assert profile["model_path"] == "tiny-llama-1b/TinyLlama-1B.gguf"
     assert profile["default_install"] is True
     assert profile["custom"] is True
@@ -492,10 +492,10 @@ def test_grouped_env_selection_replaces_startup_peer_but_ungrouped_is_additive(r
     registry["profiles"][0]["default_startup"] = True
     registry["profiles"][1]["default_startup"] = False
     plan = lm.default_plan(registry)
-    grouped = lm.boot_load_specs(registry, plan, env={"LMSTUDIO_USE_QWEN3_8_27B": "1"})
+    grouped = lm.boot_load_specs(registry, plan, env={"LMLA_USE_QWEN3_8_27B": "1"})
     assert [item["model_key"] for item in grouped] == ["qwen3.8-27b"]
     registry["profiles"][1]["group"] = 0
-    additive = lm.boot_load_specs(registry, plan, env={"LMSTUDIO_USE_QWEN3_8_27B": "1"})
+    additive = lm.boot_load_specs(registry, plan, env={"LMLA_USE_QWEN3_8_27B": "1"})
     assert [item["model_key"] for item in additive] == [
         "vibethinker-1.5b", "qwen3.8-27b"
     ]
@@ -739,7 +739,7 @@ def test_require_custom_download_sha256_checks_only_direct_urls(registry):
     lm.require_custom_download_sha256(
         {"id": "x", "download_url": "https://example.com/m.gguf", "sha256": "d" * 64}
     )
-    with pytest.raises(ValueError, match="LMSTUDIO_CUSTOM_MODEL_SHA256"):
+    with pytest.raises(ValueError, match="LMLA_CUSTOM_MODEL_SHA256"):
         lm.require_custom_download_sha256(
             {"id": "x", "download_url": "http://example.com/m.gguf", "sha256": ""}
         )

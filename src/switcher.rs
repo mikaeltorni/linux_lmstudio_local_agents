@@ -204,7 +204,7 @@ fn uses_advanced(profile: &Value) -> bool {
 }
 
 fn sdk_args(profile: &Value, load_key: &str) -> Vec<String> {
-    let loader = std::env::var("LMSTUDIO_SDK_LOADER").unwrap_or_else(|_| "lmstudio-sdk-loader.mjs".to_string());
+    let loader = std::env::var("LMLA_SDK_LOADER").unwrap_or_else(|_| "lmstudio-sdk-loader.mjs".to_string());
     let mut args = vec![
         std::env::var("NODE_BIN").unwrap_or_else(|_| "node".to_string()),
         loader,

@@ -126,8 +126,8 @@ TARGET_USER=$(id -un)
 FAKE_INSTALLER={str(fake_installer)!r}
 FAKE_INSTALLER_HASH={fake_installer_hash!r}
 # An overridden installer URL must carry its own matching sha256 pin.
-export LMSTUDIO_DAEMON_INSTALLER_URL="https://example.test/install.sh"
-export LMSTUDIO_DAEMON_INSTALLER_SHA256="$FAKE_INSTALLER_HASH"
+export LMLA_DAEMON_INSTALLER_URL="https://example.test/install.sh"
+export LMLA_DAEMON_INSTALLER_SHA256="$FAKE_INSTALLER_HASH"
 source {str(LIBRARY)!r}
 msg() {{ :; }}
 need_cmd() {{ command -v "$1" >/dev/null 2>&1; }}
@@ -152,8 +152,8 @@ def test_app_install_is_isolatable_and_validates_extraction_before_success():
     """App extraction must happen in its temp dir and publish only valid files."""
     source = LIBRARY.read_text(encoding="utf-8")
 
-    assert 'LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio' in source
-    assert 'LMSTUDIO_APP_WRAPPER_PATH:-/usr/local/bin/lm-studio' in source
+    assert 'LMLA_APP_INSTALL_DIR:-/opt/lm-studio' in source
+    assert 'LMLA_APP_WRAPPER_PATH:-/usr/local/bin/lm-studio' in source
     assert '(cd "$tmpdir"' in source
     assert 'test -x "$staging/lm-studio"' in source
     assert 'test -x "$staging/AppRun"' in source
@@ -191,14 +191,14 @@ set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 TARGET_USER=$(id -un)
 FAKE_APPIMAGE={str(fake_appimage)!r}
-LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
-LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+LMLA_APP_INSTALL_DIR={str(install_dir)!r}
+LMLA_APP_WRAPPER_PATH={str(wrapper)!r}
 source {str(LIBRARY)!r}
 # Point the plain x64 pin constant at the fake AppImage fixture (the re-run
 # below unlinks the fixture and takes the already-installed early return).
 if [ -f "$FAKE_APPIMAGE" ]; then
-  LMSTUDIO_APPIMAGE_X64_SHA256="$(sha256sum "$FAKE_APPIMAGE")"
-  LMSTUDIO_APPIMAGE_X64_SHA256="${{LMSTUDIO_APPIMAGE_X64_SHA256%% *}}"
+  LMLA_APPIMAGE_X64_SHA256="$(sha256sum "$FAKE_APPIMAGE")"
+  LMLA_APPIMAGE_X64_SHA256="${{LMLA_APPIMAGE_X64_SHA256%% *}}"
 fi
 msg() {{ :; }}
 apt_install() {{ :; }}
@@ -254,8 +254,8 @@ def test_daemon_creates_its_private_workspace_as_target_user(tmp_path):
         f"""
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
-export LMSTUDIO_DAEMON_INSTALLER_URL="https://example.test/install.sh"
-export LMSTUDIO_DAEMON_INSTALLER_SHA256={installer_hash!r}
+export LMLA_DAEMON_INSTALLER_URL="https://example.test/install.sh"
+export LMLA_DAEMON_INSTALLER_SHA256={installer_hash!r}
 source {str(LIBRARY)!r}
 msg() {{ :; }}
 need_cmd() {{ :; }}
@@ -345,7 +345,7 @@ def test_app_detection_uses_configured_path(tmp_path):
     install_dir = tmp_path / "custom LM Studio"
     install_dir.mkdir()
     script = f"""
-export LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
+export LMLA_APP_INSTALL_DIR={str(install_dir)!r}
 export USER="$(id -un)"
 unset SUDO_USER
 getent() {{ printf '%s:x:%s:%s::%s:/bin/bash\\n' "$USER" "$(id -u)" "$(id -g)" "$HOME"; }}
@@ -402,7 +402,7 @@ export -f getent id rm
 bash {str(ROOT / "install.sh")!r} --uninstall lm_studio_app
 """
     for path, expected in ((link, True), (unowned, True), (managed, False), (managed, False)):
-        result = run_bash(f"export LMSTUDIO_APP_INSTALL_DIR={str(path)!r}\n{script}", tmp_path)
+        result = run_bash(f"export LMLA_APP_INSTALL_DIR={str(path)!r}\n{script}", tmp_path)
         assert (result.returncode != 0) == expected, (path, result.stdout, result.stderr)
         if expected:
             assert "Refusing to remove" in result.stdout + result.stderr, result.stderr
@@ -511,10 +511,10 @@ def test_appimage_sha256_is_pinned_as_a_plain_constant():
     print("parameters=none")
     source = LIBRARY.read_text(encoding="utf-8")
     assert (
-        'LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"'
+        'LMLA_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"'
         in source
     )
-    assert 'LMSTUDIO_APPIMAGE_X64_SHA256="${' not in source
+    assert 'LMLA_APPIMAGE_X64_SHA256="${' not in source
     print(None)
 
 
@@ -536,11 +536,11 @@ set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 TARGET_USER=$(id -un)
 FAKE_APPIMAGE={str(fake_appimage)!r}
-LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
-LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+LMLA_APP_INSTALL_DIR={str(install_dir)!r}
+LMLA_APP_WRAPPER_PATH={str(wrapper)!r}
 source {str(LIBRARY)!r}
 # A pin that does not match the downloaded file must refuse the install.
-LMSTUDIO_APPIMAGE_X64_SHA256="{'a' * 64}"
+LMLA_APPIMAGE_X64_SHA256="{'a' * 64}"
 msg() {{ printf '%s\n' "$*" >&2; }}
 apt_install() {{ :; }}
 note_sudo_required() {{ return 1; }}
@@ -578,10 +578,10 @@ def test_app_install_refuses_unpinned_non_x64_appimage(tmp_path):
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 TARGET_USER=$(id -un)
-LMSTUDIO_APP_INSTALL_DIR={str(install_dir)!r}
-LMSTUDIO_APP_WRAPPER_PATH={str(wrapper)!r}
+LMLA_APP_INSTALL_DIR={str(install_dir)!r}
+LMLA_APP_WRAPPER_PATH={str(wrapper)!r}
 source {str(LIBRARY)!r}
-unset LMSTUDIO_APPIMAGE_SHA256
+unset LMLA_APPIMAGE_SHA256
 msg() {{ printf '%s\n' "$*" >&2; }}
 apt_install() {{ :; }}
 note_sudo_required() {{ return 1; }}
@@ -606,12 +606,12 @@ def test_daemon_installer_pins_are_plain_constants():
     print("parameters=none")
     source = LIBRARY.read_text(encoding="utf-8")
     assert (
-        'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="7542a1836332ff11c600662776821ff08e3bb0e6a24ca9ef602e5853633b3c91"'
+        'LMLA_DAEMON_INSTALLER_PIN_SHA256="7542a1836332ff11c600662776821ff08e3bb0e6a24ca9ef602e5853633b3c91"'
         in source
     )
-    assert 'LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="${' not in source
-    assert 'LMSTUDIO_DAEMON_VERSION="0.1.5-1"' in source
-    assert 'LMSTUDIO_DAEMON_VERSION="${' not in source
+    assert 'LMLA_DAEMON_INSTALLER_PIN_SHA256="${' not in source
+    assert 'LMLA_DAEMON_VERSION="0.1.5-1"' in source
+    assert 'LMLA_DAEMON_VERSION="${' not in source
     assert "https://lmstudio.ai/install.sh" in source
     print(None)
 
@@ -620,8 +620,8 @@ def _daemon_probe(tmp_path, fake_installer_body: bytes, *, url: str, pin: str):
     """Run install_lmstudio_daemon against a fake installer and return the probe.
 
     Parameters: tmp_path - isolated target home; fake_installer_body - bytes the
-        fake curl serves; url - LMSTUDIO_DAEMON_INSTALLER_URL; pin - the
-        LMSTUDIO_DAEMON_INSTALLER_SHA256 value, or "UNSET" to leave it unset.
+        fake curl serves; url - LMLA_DAEMON_INSTALLER_URL; pin - the
+        LMLA_DAEMON_INSTALLER_SHA256 value, or "UNSET" to leave it unset.
     Returns: the completed bash probe.
     """
     fake_installer = tmp_path / "fake-install.sh"
@@ -635,8 +635,8 @@ TARGET_USER=$(id -un)
 FAKE_INSTALLER={str(fake_installer)!r}
 FAKE_HASH={fake_hash!r}
 PIN={pin_value!r}
-export LMSTUDIO_DAEMON_INSTALLER_URL={url!r}
-if [ "$PIN" = "UNSET" ]; then unset LMSTUDIO_DAEMON_INSTALLER_SHA256; else export LMSTUDIO_DAEMON_INSTALLER_SHA256="$PIN"; fi
+export LMLA_DAEMON_INSTALLER_URL={url!r}
+if [ "$PIN" = "UNSET" ]; then unset LMLA_DAEMON_INSTALLER_SHA256; else export LMLA_DAEMON_INSTALLER_SHA256="$PIN"; fi
 source {str(LIBRARY)!r}
 msg() {{ printf '%s\\n' "$*" >&2; }}
 need_cmd() {{ command -v "$1" >/dev/null 2>&1; }}
@@ -657,7 +657,7 @@ if install_lmstudio_daemon; then exit 0; else exit "$?"; fi
 FAKE_DAEMON_INSTALLER = (
     b'#!/bin/sh\n'
     b'APP_VERSION="0.1.5-1"\n'
-    b'printf "%s" "$LMSTUDIO_DAEMON_VERSION" > "$HOME/daemon-version"\n'
+    b'printf "%s" "$LMLA_DAEMON_VERSION" > "$HOME/daemon-version"\n'
     b': > "$HOME/lms-works"\n'
 )
 
@@ -688,7 +688,7 @@ def test_daemon_installer_override_url_requires_a_matching_override_hash(tmp_pat
             tmp_path, FAKE_DAEMON_INSTALLER, url="https://mirror.test/install.sh", pin=pin
         )
         assert result.returncode == 1, (pin, result.stdout, result.stderr)
-        assert "LMSTUDIO_DAEMON_INSTALLER_SHA256" in result.stdout + result.stderr
+        assert "LMLA_DAEMON_INSTALLER_SHA256" in result.stdout + result.stderr
         assert not (tmp_path / "lms-works").exists()
     # With the matching override pin the installer runs and the pinned daemon
     # version is passed through to it.

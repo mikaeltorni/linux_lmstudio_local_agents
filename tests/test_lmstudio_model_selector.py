@@ -308,7 +308,7 @@ def test_load_model_reloads_matching_identifier_with_wrong_artifact(monkeypatch,
         sdk_calls.append(args)
         return MOD.subprocess.CompletedProcess(args, 0, "", "")
 
-    monkeypatch.setenv("LMSTUDIO_SDK_LOADER", str(tmp_path / "loader.mjs"))
+    monkeypatch.setenv("LMLA_SDK_LOADER", str(tmp_path / "loader.mjs"))
     monkeypatch.setattr(MOD, "run_lms", fake_run_lms)
     monkeypatch.setattr(MOD.subprocess, "run", fake_run)
     monkeypatch.setattr(MOD, "time", type("time", (), {"sleep": staticmethod(lambda _: None)})())
@@ -407,7 +407,7 @@ def test_load_model_uses_sdk_loader_for_advanced_profile(monkeypatch, tmp_path):
         return MOD.subprocess.CompletedProcess(args, 0, "", "")
 
     loader = tmp_path / "lmstudio-sdk-loader.mjs"
-    monkeypatch.setenv("LMSTUDIO_SDK_LOADER", str(loader))
+    monkeypatch.setenv("LMLA_SDK_LOADER", str(loader))
     monkeypatch.setenv("NODE_BIN", "/fake/node")
     monkeypatch.setattr(MOD, "run_lms", fake_run_lms)
     monkeypatch.setattr(MOD.subprocess, "run", fake_run)

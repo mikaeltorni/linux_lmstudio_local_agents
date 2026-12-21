@@ -65,7 +65,7 @@ fn rust_cli_matches_python_on_the_shipped_catalog() {
     compare(&["keep-on"], &[], None, false);
     compare(&["boot-load"], &[], None, false);
     compare(&["download-list"], &[], None, false);
-    compare(&["download-list"], &[("LMSTUDIO_INSTALL_MODELS", "vibethinker")], None, false);
+    compare(&["download-list"], &[("LMLA_INSTALL_MODELS", "vibethinker")], None, false);
     compare(&["profile-from-source", "--source", "acme/model-GGUF@Q4_K_M"], &[], None, true);
     compare(
         &["profile-from-source", "--source", "https://example.com/models/Demo.Q4.gguf"],

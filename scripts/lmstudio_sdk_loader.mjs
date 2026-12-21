@@ -80,7 +80,7 @@ function buildRequest(values, flags) {
 }
 
 function sdkCandidates() {
-  const explicit = process.env.LMSTUDIO_SDK_PATH;
+  const explicit = process.env.LMLA_SDK_PATH;
   if (explicit) return [explicit];
   const plugins = join(homedir(), ".lmstudio", "extensions", "plugins");
   if (!existsSync(plugins)) return [];

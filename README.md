@@ -48,7 +48,7 @@ and which the active "main" model switches to.
 A root-assisted install publishes the shared AppImage for desktop users and
 runs the official llmster installer as the target desktop user. The root
 installer makes the full extracted app tree readable and traversable, including
-the resources needed by the GUI. Set `LMSTUDIO_APP_INSTALL_DIR` to place the
+the resources needed by the GUI. Set `LMLA_APP_INSTALL_DIR` to place the
 app on another volume, and use the same value with `bash install.sh --detect`.
 The llmster bootstrap is pinned to version `0.1.5-1`. The installer verifies
 the downloaded script’s SHA-256 and embedded version before it runs.
@@ -67,12 +67,12 @@ Every model in [`configs/lmstudio/model-profiles.json`](configs/lmstudio/model-p
 carries three install-time fields:
 
 - **`switch_env_var`** — a per-model environment variable. Set it truthy and the
-  active served model switches to that model (e.g. `LMSTUDIO_USE_QWEN3_8_27B=1`).
+  active served model switches to that model (e.g. `LMLA_USE_QWEN3_8_27B=1`).
 - **`default_keep_on`** — the model is always kept loaded (it is not part of the
   switchable "main" slot). Optional profiles can remain in the catalog without
   being installed or resident by default.
 - **`default_main`** — the model the top-level `main_env_var`
-  (`LMSTUDIO_MAIN_MODEL`) resolves to, and the default active model when no
+  (`LMLA_MAIN_MODEL`) resolves to, and the default active model when no
   per-model switch variable is set.
 
 On a terminal the `models` component opens an interactive menu where, per model,
@@ -91,8 +91,8 @@ selected, with download and startup turned off by default.
 
 | Model | Role | Shipped profile defaults |
 |---|---|---|
-| `vibethinker` (VibeThinker 1.5B) | optional legacy editor autocomplete | **not installed, startup off** (`LMSTUDIO_USE_VIBETHINKER`) |
-| `qwen3.8-27b` (Qwen3.8-27B, Unsloth Dynamic 3.0 UD-Q3_K_XL) | agentic coder, 98,304-token context; GPU-resident Q8 KV cache + MTP | **not installed, startup off; main slot when selected** (`LMSTUDIO_USE_QWEN3_8_27B`, `LMSTUDIO_MAIN_MODEL`) |
+| `vibethinker` (VibeThinker 1.5B) | optional legacy editor autocomplete | **not installed, startup off** (`LMLA_USE_VIBETHINKER`) |
+| `qwen3.8-27b` (Qwen3.8-27B, Unsloth Dynamic 3.0 UD-Q3_K_XL) | agentic coder, 98,304-token context; GPU-resident Q8 KV cache + MTP | **not installed, startup off; main slot when selected** (`LMLA_USE_QWEN3_8_27B`, `LMLA_MAIN_MODEL`) |
 
 The Qwen profile uses LM Studio's official JavaScript SDK because `lms
 load` does not expose KV-cache quantization or context-checkpoint controls. The
@@ -116,7 +116,7 @@ Explicit choices made under schema 15 or later remain preserved by subsequent
 upgrades.
 
 At runtime the active main model is resolved by precedence: the first model whose
-`switch_env_var` is truthy, else `LMSTUDIO_MAIN_MODEL` when it names a model, else
+`switch_env_var` is truthy, else `LMLA_MAIN_MODEL` when it names a model, else
 `default_main`. Keep-on models are always loaded alongside it.
 
 ## Requirements
@@ -186,10 +186,10 @@ master installer. It defaults off because `lmstudio-serve.service` provides
 headless model serving independently of the desktop application.
 
 Consumer installers add custom profiles non-interactively with
-`LMSTUDIO_ADD_CUSTOM_MODEL=1` plus `LMSTUDIO_CUSTOM_MODEL_NAME`,
-`LMSTUDIO_CUSTOM_MODEL_KEY`, `LMSTUDIO_CUSTOM_MODEL_URL`, optional
-`LMSTUDIO_CUSTOM_MODEL_SHA256`, `LMSTUDIO_CUSTOM_MODEL_SWITCH_ENV_VAR`, and
-`LMSTUDIO_CUSTOM_MODEL_ROLE=main|keep-on`. A keep-on autocomplete profile may
+`LMLA_ADD_CUSTOM_MODEL=1` plus `LMLA_CUSTOM_MODEL_NAME`,
+`LMLA_CUSTOM_MODEL_KEY`, `LMLA_CUSTOM_MODEL_URL`, optional
+`LMLA_CUSTOM_MODEL_SHA256`, `LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR`, and
+`LMLA_CUSTOM_MODEL_ROLE=main|keep-on`. A keep-on autocomplete profile may
 set the switch variable to an empty string.
 
 Direct Hugging Face weights use the `owner/repo/file.gguf` folder layout that
@@ -198,35 +198,55 @@ update its catalog path. The existing weight stays on disk.
 
 ## Environment variables
 
-Serving defaults come from `configs/lmstudio/defaults.sh` (the single source
-of truth, sourced by `install.sh` and the boot script):
+All repo-owned knobs use the `LMLA_` prefix (the dynamic per-model switch family
+is `LMLA_USE_<MODEL_ID>`). Serving defaults come from
+`configs/lmstudio/defaults.sh` (the single source of truth, sourced by
+`install.sh` and the boot script). Before writing `serve.env` or
+`environment.d/90-lmstudio.conf`, the installer prints a notice when a variable
+is already set in the current environment, `~/.bashrc`, `~/.profile`,
+`~/.zshrc`, `/etc/environment`, the systemd user environment, or the existing
+`90-lmstudio.conf` (see `lmla_env_notices` in `lib/lm_studio.sh`).
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `LM_STUDIO_VERSION` | `0.4.21-2` | LM Studio AppImage version. |
-| `LMSTUDIO_APP_INSTALL_DIR` | `/opt/lm-studio` | AppImage install directory (root-owned). |
-| `LMSTUDIO_APP_WRAPPER_PATH` | `/usr/local/bin/lm-studio` | Wrapper command path (root-owned). |
-| `LMSTUDIO_APPIMAGE_SHA256` | pinned; empty **refuses** the app install | AppImage checksum (fail-closed). |
-| `LMSTUDIO_DAEMON_INSTALLER_URL` / `LMSTUDIO_DAEMON_INSTALLER_SHA256` | pinned llmster/`lms` bundle `0.1.5-1` | Daemon installer; an override URL requires a matching pin. |
-| `LMSTUDIO_BIN_DIR` | `~/.lmstudio/bin` | Where the `lms` CLI is installed. |
-| `LMSTUDIO_MODELS_DIR` | `~/.lmstudio/models` | GGUF weights directory. |
-| `LMSTUDIO_DOWNLOAD_MODELS` | `1` (`0` = offline/test) | Whether the installer downloads models. |
-| `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | Wait after `lms daemon up` before loading. |
-| `LMSTUDIO_DAEMON_MAX_ATTEMPTS` | `12` | Daemon-up readiness polls. |
-| `LMSTUDIO_ENABLE_LOCAL_SERVICE` | `1` | Install/enable the user serve unit. |
-| `LMSTUDIO_USER_SERVICE_NAME` | `lmstudio-serve.service` | systemd user unit name. |
-| `LMSTUDIO_DOWNLOAD_SERVICE_NAME` | `lmstudio-model-download.service` | Background download unit. |
-| `LMSTUDIO_CUDA_VISIBLE_DEVICES` | unset | GPU visibility for the server. |
-| `LMSTUDIO_LLM_RUNTIME_ALIAS` | `llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1` | llama.cpp runtime LM Studio loads. |
-| `LMSTUDIO_SERVER_START_EXTRA` | unset | Extra flags for `lms server start`. |
-| `LMSTUDIO_BOOT_CONTEXT` / `LMSTUDIO_BOOT_GPU` / `LMSTUDIO_BOOT_PARALLEL` | `131072` / `max` / `1` | Fallback boot flags when a model profile omits them. |
-| `LMSTUDIO_MAIN_MODEL` | unset | Model key written to `90-lmstudio.conf` and `selected-model`. |
-| `LMSTUDIO_MODEL_CATALOG` | `~/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json` | Deployed profile catalog. |
-| `LMSTUDIO_INSTALL_MODELS` / `LMSTUDIO_ADD_MODELS` | unset | Non-interactive model install/add lists (consumer installers). |
-| `LMSTUDIO_ADD_CUSTOM_MODEL` | `0` | `1` adds one custom model via `LMSTUDIO_CUSTOM_MODEL_{NAME,KEY,URL,SHA256,SWITCH_ENV_VAR,ROLE}`. |
-| `LMSTUDIO_USE_VIBETHINKER` / `LMSTUDIO_USE_QWEN3_8_27B` | unset | Per-model enable switches. |
-| `LMS_CLI` | `~/.lmstudio/bin/lms` | `lms` binary override for `lmstudio-model`. |
-| `LMLA_INTERACTIVE` | unset | Interactive menu behavior override. |
+| Variable | Meaning | Default | Where read/written |
+| --- | --- | --- | --- |
+| `LM_STUDIO_VERSION` | LM Studio AppImage version (repo pin, not an env knob) | `0.4.21-2` | `configs/lmstudio/defaults.sh` |
+| `LMLA_APP_INSTALL_DIR` | AppImage install directory (root-owned) | `/opt/lm-studio` | read in `lib/lm_studio.sh` |
+| `LMLA_APP_WRAPPER_PATH` | Wrapper command path (root-owned) | `/usr/local/bin/lm-studio` | read in `lib/lm_studio.sh` |
+| `LMLA_APPIMAGE_SHA256` | AppImage checksum (fail-closed) | pinned; empty **refuses** the app install | read in `lib/lm_studio.sh` |
+| `LMLA_APPIMAGE_X64_SHA256` | Pinned x64 AppImage checksum (internal pin) | pinned sha256 | `lib/lm_studio.sh` |
+| `LMLA_DAEMON_INSTALLER_URL` / `LMLA_DAEMON_INSTALLER_SHA256` | Daemon installer; an override URL requires a matching pin | pinned llmster/`lms` bundle | read in `lib/lm_studio.sh` |
+| `LMLA_DAEMON_INSTALLER_PIN_SHA256` | Fail-closed pin of the default installer URL (internal pin) | pinned sha256 | `lib/lm_studio.sh` |
+| `LMLA_DAEMON_VERSION` | Daemon (`llmster`) release the installer must pin | `0.1.5-1` | `lib/lm_studio.sh` |
+| `LMLA_BIN_DIR` | Where the `lms` CLI is installed | `~/.lmstudio/bin` | `configs/lmstudio/defaults.sh`, `lmstudio-boot.sh`, `lib/lm_studio.sh` |
+| `LMLA_MODELS_DIR` | GGUF weights directory | `~/.lmstudio/models` | `lib/lm_studio.sh`, `scripts/lmstudio_models.py` |
+| `LMLA_DOWNLOAD_MODELS` | Whether the installer downloads models (`0` = offline/test) | `1` | `lib/lm_studio.sh`, `scripts/lmstudio_models.py` |
+| `LMLA_DOWNLOAD_MODELS_SYNC` | `1` downloads inline instead of via the background unit | `0` | `lib/lm_studio.sh` |
+| `LMLA_DAEMON_SETTLE_SECONDS` | Wait after `lms daemon up` before loading | `8` | `defaults.sh`; written to `~/.config/lm-studio/serve.env`; read by `lmstudio-boot.sh` |
+| `LMLA_DAEMON_MAX_ATTEMPTS` | Daemon-up readiness polls | `12` | `defaults.sh`; `serve.env`; `lmstudio-boot.sh` |
+| `LMLA_ENABLE_LOCAL_SERVICE` | Install/enable the user serve unit | `1` | `defaults.sh`, `lib/lm_studio.sh` |
+| `LMLA_USER_SERVICE_NAME` | systemd user unit name | `lmstudio-serve.service` | `defaults.sh`, `lib/lm_studio.sh` |
+| `LMLA_DOWNLOAD_SERVICE_NAME` | Background download unit | `lmstudio-model-download.service` | `lib/lm_studio.sh` |
+| `LMLA_CUDA_VISIBLE_DEVICES` | GPU visibility for the server | unset | `defaults.sh`; `serve.env`; exported as `CUDA_VISIBLE_DEVICES` in `lmstudio-boot.sh` |
+| `LMLA_LLM_RUNTIME_ALIAS` | llama.cpp runtime LM Studio loads | `llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1` | `defaults.sh`; `serve.env`; `configs/lmstudio/defaults.py` |
+| `LMLA_SERVER_START_EXTRA` | Extra flags for `lms server start` | unset | `defaults.sh`; `serve.env`; `lmstudio-boot.sh` |
+| `LMLA_BOOT_CONTEXT` / `LMLA_BOOT_GPU` / `LMLA_BOOT_PARALLEL` | Fallback boot flags when a model profile omits them | `131072` / `max` / `1` | `defaults.sh`, `lmstudio-boot.sh` |
+| `LMLA_MAIN_MODEL` | Active main model key | unset | read in `src/registry.rs`, `scripts/lmstudio_models.py`, `lmstudio-boot.sh`; written to `~/.local/share/environment.d/90-lmstudio.conf` and `~/.config/lm-studio/selected-model` |
+| `LMLA_MODEL_CATALOG` | Deployed profile catalog | `~/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json` | `lib/lm_studio.sh`, `scripts/lmstudio_models.py` |
+| `LMLA_INSTALL_MODELS` / `LMLA_ADD_MODELS` | Non-interactive model install/add lists (consumer installers) | unset | `src/cli.rs`, `scripts/lmstudio_models.py`, `lib/lm_studio.sh` |
+| `LMLA_ADD_CUSTOM_MODEL` | `1` adds one custom model via `LMLA_CUSTOM_MODEL_{NAME,KEY,URL,SHA256,SOURCE,ROLE,SWITCH_ENV_VAR}` | `0` | `lib/lm_studio.sh`, `src/custom.rs` |
+| `LMLA_USE_<MODEL_ID>` (e.g. `LMLA_USE_VIBETHINKER`, `LMLA_USE_QWEN3_8_27B`) | Per-model enable switches | unset | `src/registry.rs` (`LMLA_USE_` prefix), `scripts/lmstudio_models.py`, `lmstudio-boot.sh` |
+| `LMLA_SDK_LOADER` | Loader script name for the model switcher | `lmstudio-sdk-loader.mjs` | `src/switcher.rs`, `scripts/lmstudio_model_selector.py` |
+| `LMLA_SDK_PATH` | Explicit path to the SDK loader | repo asset | `scripts/lmstudio_sdk_loader.mjs` |
+| `LMLA_MODELS_CLI` / `LMLA_MODELS_PY` | Explicit paths to the built model CLI / models module | built in repo / `~/.local/bin/lmstudio-models` | `lib/lm_studio.sh`, `configs/lmstudio/lmstudio-boot.sh` |
+| `LMLA_CATALOG` | Model catalog path override | default catalog path | `scripts/lmstudio_download_models.sh`, `lmstudio-boot.sh` |
+| `LMLA_MODEL_SELECTION_JSON` | Non-interactive model selection payload | unset | `lib/lm_studio.sh` |
+| `LMLA_INTERACTIVE` | Interactive menu behavior override | unset | `scripts/lmstudio_install_menu.py` |
+| `LMLA_CONFIGURE_MODELS` | Skip/force model configuration step | unset | `lib/lm_studio.sh` |
+| `LMS_CLI` | `lms` binary override for `lmstudio-model` (upstream LM Studio product var, kept) | `~/.lmstudio/bin/lms` | `src/bin/lmstudio-model.rs`, `scripts/lmstudio_model_selector.py` |
+
+Internal installer shell locals (`LMLA_DIR`, `LMLA_LIB_DIR`, `LMLA_CONFIG_DIR`,
+`LMLA_DIR_OVERRIDE`, `LMLA_MODELS_CONFIGURED`) are not exported and are not
+user-facing.
 
 ## Configuration files and services
 
@@ -235,7 +255,7 @@ of truth, sourced by `install.sh` and the boot script):
 | `~/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json` | Deployed model catalog (schema_version 15; profiles `vibethinker`, `qwen3.8-27b` with switch env vars, keep-on and default-main flags). |
 | `~/.config/lm-studio/serve.env` | Server environment written by the core. |
 | `~/.config/lm-studio/selected-model` | Persisted active model key (`lmstudio-model` state file). |
-| `~/.local/share/environment.d/90-lmstudio.conf` | `LMSTUDIO_MAIN_MODEL=` for login shells. |
+| `~/.local/share/environment.d/90-lmstudio.conf` | `LMLA_MAIN_MODEL=` for login shells. |
 | `~/.config/systemd/user/lmstudio-serve.service` | Headless OpenAI-compatible server unit. |
 | `~/.config/systemd/user/lmstudio-model-download.service` | Background model download unit. |
 | `~/.local/bin/lmstudio-model`, `lmstudio-models`, `lmstudio-snippets`, `lmstudio-install-menu`, `lmstudio-boot.sh`, `lmstudio-sdk-loader.mjs` | Installed CLI tools. |
@@ -274,7 +294,7 @@ bash install.sh --uninstall a,b     # uninstall these component ids
 
 To remove the GUI, run `sudo bash install.sh --uninstall lm_studio_app`.
 If you installed the app at a custom location, pass the same
-`LMSTUDIO_APP_INSTALL_DIR` to the uninstall command. The installer removes
+`LMLA_APP_INSTALL_DIR` to the uninstall command. The installer removes
 its marked app directory and keeps model weights and the headless service.
 
 The `models` row is installed once LM Studio indexes at least one local model.
