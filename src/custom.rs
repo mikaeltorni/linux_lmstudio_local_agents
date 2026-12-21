@@ -320,7 +320,7 @@ fn require_custom_download_sha256(profile: &Value) -> Result<(), String> {
             let sha256 = profile.get("sha256").and_then(Value::as_str).unwrap_or("").trim();
             if sha256.is_empty() {
                 return Err(
-                    "custom model download URL requires a sha256 pin (set LMSTUDIO_CUSTOM_MODEL_SHA256); refusing to download unverified"
+                    "custom model download URL requires a sha256 pin (set LMLA_CUSTOM_MODEL_SHA256); refusing to download unverified"
                         .into(),
                 );
             }

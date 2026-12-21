@@ -22,19 +22,80 @@ LMLA_CONFIG_DIR="$LMLA_DIR/configs/lmstudio"
 # or hostile environment variable can never weaken or disable verification.
 # sha256 of https://lmstudio.ai/install.sh, the official LM Studio daemon
 # installer that install_lmstudio_daemon downloads and executes.
-LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256="7542a1836332ff11c600662776821ff08e3bb0e6a24ca9ef602e5853633b3c91"
+LMLA_DAEMON_INSTALLER_PIN_SHA256="7542a1836332ff11c600662776821ff08e3bb0e6a24ca9ef602e5853633b3c91"
 # sha256 of the pinned rustup-init 1.29.3 bootstrap binaries per architecture.
 RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"
 RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"
 # sha256 of the pinned LM Studio x64 AppImage for LM_STUDIO_VERSION.
-LMSTUDIO_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"
+LMLA_APPIMAGE_X64_SHA256="1014376d89d668c3814cd20e2b146a076146760ded1ef07b968fb61c58ded355"
 # Daemon (llmster) release the pinned installer must itself pin (APP_VERSION).
-LMSTUDIO_DAEMON_VERSION="0.1.5-1"
+LMLA_DAEMON_VERSION="0.1.5-1"
 
 # Installed-asset locations on the target user's machine.
 lmla_target_config_dir() { printf '%s\n' "$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio"; }
 lmla_target_catalog() { printf '%s\n' "$(lmla_target_config_dir)/model-profiles.json"; }
 lmla_bin_dir() { printf '%s\n' "$TARGET_HOME/.local/bin"; }
+
+# lmla_env_var_notice - print a notice when an owned LMLA_* variable is already
+# defined in the user's system (current environment, shell rc files,
+# /etc/environment, or the systemd user environment), since the installer
+# writes/reads these values into serve.env, environment.d, and the user unit.
+# Parameters: $1 - variable name. Returns: 0 always.
+lmla_env_var_notice() {
+  local var="$1" where="" value=""
+  if [ -n "${!var+x}" ]; then
+    where="current environment"; value="${!var}"
+  else
+    local rc_file
+    for rc_file in "$TARGET_HOME/.bashrc" "$TARGET_HOME/.profile" "$TARGET_HOME/.zshrc" /etc/environment; do
+      if [ -f "$rc_file" ] && grep -qsE "^[[:space:]]*(export[[:space:]]+)?${var}=" "$rc_file"; then
+        where="$rc_file"
+        value="$(grep -sE "^[[:space:]]*(export[[:space:]]+)?${var}=" "$rc_file" | tail -n1 | cut -d= -f2-)"
+        value="${value//\"/}"; value="${value//\'/}"
+        break
+      fi
+    done
+    if [ -z "$where" ] && command -v systemctl >/dev/null 2>&1; then
+      value="$(systemctl --user show-environment 2>/dev/null | sed -n "s/^${var}=//p" | tail -n1)"
+      if [ -n "$value" ]; then
+        where="systemctl --user show-environment"
+      fi
+    fi
+    if [ -z "$where" ] && [ -f "$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf" ]; then
+      value="$(grep -sE "^${var}=" "$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf" | tail -n1 | cut -d= -f2-)"
+      if grep -qsE "^${var}=" "$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf"; then
+        where="$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf"
+      fi
+    fi
+  fi
+  if [ -n "$where" ]; then
+    msg "Notice: $var already exists in $where ($var=$value) - the installer will keep/overwrite it as documented"
+  fi
+  return 0
+}
+
+# lmla_env_notices - report every owned LMLA_* knob already present in the
+# user's system before the installer writes serve.env / environment.d.
+# Parameters: none. Returns: 0 always.
+lmla_env_notices() {
+  local var
+  for var in LMLA_APP_INSTALL_DIR LMLA_APP_WRAPPER_PATH LMLA_APPIMAGE_SHA256 \
+    LMLA_APPIMAGE_X64_SHA256 LMLA_DAEMON_INSTALLER_URL LMLA_DAEMON_INSTALLER_SHA256 \
+    LMLA_DAEMON_INSTALLER_PIN_SHA256 LMLA_DAEMON_VERSION LMLA_BIN_DIR \
+    LMLA_MODELS_DIR LMLA_DOWNLOAD_MODELS LMLA_DOWNLOAD_MODELS_SYNC \
+    LMLA_DOWNLOAD_SERVICE_NAME LMLA_DAEMON_SETTLE_SECONDS LMLA_DAEMON_MAX_ATTEMPTS \
+    LMLA_ENABLE_LOCAL_SERVICE LMLA_USER_SERVICE_NAME LMLA_CUDA_VISIBLE_DEVICES \
+    LMLA_LLM_RUNTIME_ALIAS LMLA_SERVER_START_EXTRA LMLA_BOOT_CONTEXT LMLA_BOOT_GPU \
+    LMLA_BOOT_PARALLEL LMLA_MAIN_MODEL LMLA_MODEL_CATALOG LMLA_INSTALL_MODELS \
+    LMLA_ADD_MODELS LMLA_ADD_CUSTOM_MODEL LMLA_CUSTOM_MODEL_NAME LMLA_CUSTOM_MODEL_KEY \
+    LMLA_CUSTOM_MODEL_URL LMLA_CUSTOM_MODEL_SHA256 LMLA_CUSTOM_MODEL_SOURCE \
+    LMLA_CUSTOM_MODEL_ROLE LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR LMLA_SDK_LOADER \
+    LMLA_SDK_PATH LMLA_MODELS_CLI LMLA_MODELS_PY LMLA_CATALOG \
+    LMLA_MODEL_SELECTION_JSON LMLA_INTERACTIVE; do
+    lmla_env_var_notice "$var"
+  done
+  return 0
+}
 
 # Build lmstudio-models in the source checkout.
 # run_as_target rewrites HOME, which hides an existing rustup toolchain, so the
@@ -120,16 +181,16 @@ lmla_appimage_url_arch() {
 
 # lmla_appimage_sha256_for_arch - pinned sha256 for the given AppImage architecture.
 # Fail closed: x64 uses the plain pin constant; other architectures must supply
-# their own valid 64-hex pin via LMSTUDIO_APPIMAGE_SHA256 (empty prints nothing).
+# their own valid 64-hex pin via LMLA_APPIMAGE_SHA256 (empty prints nothing).
 # Parameters: arch - architecture from lmla_appimage_url_arch.
 # Returns: prints the pinned sha256 for the architecture, or an empty line.
 lmla_appimage_sha256_for_arch() {
   local arch="$1"
   local pin=""
   if [ "$arch" = "x64" ]; then
-    pin="$LMSTUDIO_APPIMAGE_X64_SHA256"
+    pin="$LMLA_APPIMAGE_X64_SHA256"
   else
-    pin="${LMSTUDIO_APPIMAGE_SHA256:-}"
+    pin="${LMLA_APPIMAGE_SHA256:-}"
   fi
   printf '%s\n' "$pin"
 }
@@ -236,8 +297,8 @@ EOF
 install_lm_studio_app() {
   printf 'parameters=none\n' >&2
   local version="${LM_STUDIO_VERSION:-0.4.21-2}"
-  local install_dir="${LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio}"
-  local wrapper_path="${LMSTUDIO_APP_WRAPPER_PATH:-/usr/local/bin/lm-studio}"
+  local install_dir="${LMLA_APP_INSTALL_DIR:-/opt/lm-studio}"
+  local wrapper_path="${LMLA_APP_WRAPPER_PATH:-/usr/local/bin/lm-studio}"
   local installed_version_file="$install_dir/.lmstudio-local-agents-version"
   if [ -f "$installed_version_file" ] \
     && [ "$(cat "$installed_version_file")" = "$version" ] \
@@ -265,7 +326,7 @@ install_lm_studio_app() {
   # Fail closed: the downloaded AppImage is verified against a pinned sha256
   # before it is executed or extracted. x64 uses the plain pin constant; other
   # architectures must supply their own valid 64-hex pin via
-  # LMSTUDIO_APPIMAGE_SHA256 (an empty value refuses the install).
+  # LMLA_APPIMAGE_SHA256 (an empty value refuses the install).
   appimage_sha256="$(lmla_appimage_sha256_for_arch "$url_arch")"
   if ! [[ "$appimage_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
     msg "No pinned sha256 for the LM Studio ${version} ${url_arch} AppImage; refusing to install an unverified download"
@@ -317,7 +378,7 @@ lmla_lms_works() {
 # never be piped into a shell, and it is only executed after its sha256 matches
 # the pinned constant (fail closed: a mismatch refuses the install). The pinned
 # installer must itself pin the expected daemon APP_VERSION, which is passed
-# through as LMSTUDIO_DAEMON_VERSION. PATH edits are disabled because this
+# through as LMLA_DAEMON_VERSION. PATH edits are disabled because this
 # repository owns its own wrapper.
 # Parameters: none.
 # Returns: zero when the target user's CLI works, nonzero on failure.
@@ -331,16 +392,16 @@ install_lmstudio_daemon() (
   msg "Installing LM Studio headless daemon and lms CLI"
   need_cmd curl || { printf '1\n' >&2; return 1; }
   local default_installer_url="https://lmstudio.ai/install.sh"
-  local installer_url="${LMSTUDIO_DAEMON_INSTALLER_URL:-$default_installer_url}"
-  # Fail closed: the default URL is pinned to LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256.
-  # An overridden LMSTUDIO_DAEMON_INSTALLER_URL must supply its own matching pin
-  # via LMSTUDIO_DAEMON_INSTALLER_SHA256; a missing, empty or malformed pin is
+  local installer_url="${LMLA_DAEMON_INSTALLER_URL:-$default_installer_url}"
+  # Fail closed: the default URL is pinned to LMLA_DAEMON_INSTALLER_PIN_SHA256.
+  # An overridden LMLA_DAEMON_INSTALLER_URL must supply its own matching pin
+  # via LMLA_DAEMON_INSTALLER_SHA256; a missing, empty or malformed pin is
   # rejected instead of running an unverified installer.
-  local installer_sha256="$LMSTUDIO_DAEMON_INSTALLER_PIN_SHA256"
+  local installer_sha256="$LMLA_DAEMON_INSTALLER_PIN_SHA256"
   if [ "$installer_url" != "$default_installer_url" ]; then
-    installer_sha256="${LMSTUDIO_DAEMON_INSTALLER_SHA256:-}"
+    installer_sha256="${LMLA_DAEMON_INSTALLER_SHA256:-}"
     if ! [[ "$installer_sha256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
-      msg "LMSTUDIO_DAEMON_INSTALLER_URL is overridden but LMSTUDIO_DAEMON_INSTALLER_SHA256 is not a valid sha256 pin; refusing to run an unverified installer"
+      msg "LMLA_DAEMON_INSTALLER_URL is overridden but LMLA_DAEMON_INSTALLER_SHA256 is not a valid sha256 pin; refusing to run an unverified installer"
       printf '1\n' >&2
       return 1
     fi
@@ -360,8 +421,8 @@ install_lmstudio_daemon() (
     printf '1\n' >&2
     return 1
   fi
-  if ! run_as_target grep -qF "APP_VERSION=\"$LMSTUDIO_DAEMON_VERSION\"" "$installer"; then
-    msg "LM Studio daemon installer does not pin APP_VERSION=$LMSTUDIO_DAEMON_VERSION; refusing to execute it"
+  if ! run_as_target grep -qF "APP_VERSION=\"$LMLA_DAEMON_VERSION\"" "$installer"; then
+    msg "LM Studio daemon installer does not pin APP_VERSION=$LMLA_DAEMON_VERSION; refusing to execute it"
     printf '1\n' >&2
     return 1
   fi
@@ -370,7 +431,7 @@ install_lmstudio_daemon() (
     TMPDIR="${TMPDIR:-/tmp}" \
     LMS_NO_MODIFY_PATH=1 \
     LMS_PRINT_QUIET=1 \
-    LMSTUDIO_DAEMON_VERSION="$LMSTUDIO_DAEMON_VERSION" \
+    LMLA_DAEMON_VERSION="$LMLA_DAEMON_VERSION" \
     sh "$installer" --no-modify-path --quiet; then
     msg "LM Studio headless daemon installation failed"
     printf '1\n' >&2
@@ -423,7 +484,7 @@ lmla_install_assets() {
 }
 
 # lmla_selection_from_ids — build a selection payload from a comma/space list of
-# model ids (the LMSTUDIO_INSTALL_MODELS consumer path, e.g. linux_programming_setup
+# model ids (the LMLA_INSTALL_MODELS consumer path, e.g. linux_programming_setup
 # requesting only vibethinker). Autostart follows each model's shipped
 # default_keep_on/default_main flags so a consumer subset boots like the default.
 lmla_snippets() {
@@ -451,16 +512,16 @@ lmla_additive_selection_from_ids() {
 # lmla_custom_selection_from_env — build an additive selection for a custom
 # consumer model. Values are process arguments, so names and URLs are never
 # evaluated as shell code. Fail closed: a custom model downloaded from a direct
-# http(s) URL must carry a sha256 pin (LMSTUDIO_CUSTOM_MODEL_SHA256); Hugging
-# Face repo URLs (LMSTUDIO_CUSTOM_MODEL_SOURCE, served through `lms get`) keep
+# http(s) URL must carry a sha256 pin (LMLA_CUSTOM_MODEL_SHA256); Hugging
+# Face repo URLs (LMLA_CUSTOM_MODEL_SOURCE, served through `lms get`) keep
 # their existing behavior.
 lmla_custom_selection_from_env() {
-  local custom_url="${LMSTUDIO_CUSTOM_MODEL_URL:-}"
-  local custom_sha256="${LMSTUDIO_CUSTOM_MODEL_SHA256:-}"
+  local custom_url="${LMLA_CUSTOM_MODEL_URL:-}"
+  local custom_sha256="${LMLA_CUSTOM_MODEL_SHA256:-}"
   case "$custom_url" in
     http://*|https://*)
       if [ -z "$custom_sha256" ]; then
-        msg "Refusing custom model from $custom_url: LMSTUDIO_CUSTOM_MODEL_SHA256 is empty (custom http(s) downloads require a sha256 pin)"
+        msg "Refusing custom model from $custom_url: LMLA_CUSTOM_MODEL_SHA256 is empty (custom http(s) downloads require a sha256 pin)"
         printf '1\n' >&2
         return 1
       fi
@@ -469,15 +530,15 @@ lmla_custom_selection_from_env() {
   local -a args=(
     custom-selection
     --catalog "$(lmla_target_catalog)"
-    --name "${LMSTUDIO_CUSTOM_MODEL_NAME:-}"
-    --model-key "${LMSTUDIO_CUSTOM_MODEL_KEY:-}"
-    --download-url "${LMSTUDIO_CUSTOM_MODEL_URL:-}"
-    --source "${LMSTUDIO_CUSTOM_MODEL_SOURCE:-}"
-    --sha256 "${LMSTUDIO_CUSTOM_MODEL_SHA256:-}"
-    --role "${LMSTUDIO_CUSTOM_MODEL_ROLE:-main}"
+    --name "${LMLA_CUSTOM_MODEL_NAME:-}"
+    --model-key "${LMLA_CUSTOM_MODEL_KEY:-}"
+    --download-url "${LMLA_CUSTOM_MODEL_URL:-}"
+    --source "${LMLA_CUSTOM_MODEL_SOURCE:-}"
+    --sha256 "${LMLA_CUSTOM_MODEL_SHA256:-}"
+    --role "${LMLA_CUSTOM_MODEL_ROLE:-main}"
   )
-  if [[ ${LMSTUDIO_CUSTOM_MODEL_SWITCH_ENV_VAR+x} ]]; then
-    args+=(--switch-env-var "$LMSTUDIO_CUSTOM_MODEL_SWITCH_ENV_VAR")
+  if [[ ${LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR+x} ]]; then
+    args+=(--switch-env-var "$LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR")
   fi
   "$(lmla_models_cli)" "${args[@]}"
 }
@@ -547,16 +608,16 @@ lmla_write_selected_catalog() {
 
 # lmla_download_models — download the installable models named in the user's
 # customized catalog, verifying sha256 and resuming partial downloads. Honors
-# LMSTUDIO_DOWNLOAD_MODELS=0 (skip). The set of models is the catalog's
+# LMLA_DOWNLOAD_MODELS=0 (skip). The set of models is the catalog's
 # default_install set (already the user's per-model selection). Fail closed:
 # a direct http(s) download without a sha256 pin (a custom model added without
-# LMSTUDIO_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified, and a
+# LMLA_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified, and a
 # downloaded .part whose sha256 does not match the pin is removed and fails the
 # run instead of being moved into place;
 # models fetched through `lms get` (download_source, e.g. Hugging Face repo
 # URLs) keep their existing behavior.
 lmla_download_models() {
-  [ "${LMSTUDIO_DOWNLOAD_MODELS:-1}" = "1" ] || { msg "Skipping model downloads (LMSTUDIO_DOWNLOAD_MODELS=0)"; return 0; }
+  [ "${LMLA_DOWNLOAD_MODELS:-1}" = "1" ] || { msg "Skipping model downloads (LMLA_DOWNLOAD_MODELS=0)"; return 0; }
   local catalog status=0
   catalog="$(lmla_target_catalog)"
   # Unit Separator is non-whitespace, so Bash preserves an empty source field
@@ -570,7 +631,7 @@ lmla_download_models() {
     fi
     [ -n "$download_url" ] || continue
     if [ -z "$sha256" ]; then
-      msg "Refusing to download $model_id from $download_url without a sha256 pin (custom http(s) downloads require LMSTUDIO_CUSTOM_MODEL_SHA256)"
+      msg "Refusing to download $model_id from $download_url without a sha256 pin (custom http(s) downloads require LMLA_CUSTOM_MODEL_SHA256)"
       status=1
       continue
     fi
@@ -608,7 +669,7 @@ lmla_install_model_download_service() {
   local bin_dir unit_dir service
   bin_dir="$(lmla_bin_dir)"
   unit_dir="$TARGET_HOME/.config/systemd/user"
-  service="${LMSTUDIO_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
+  service="${LMLA_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
   run_as_target install -D -m 0755 "$LMLA_DIR/scripts/lmstudio_download_models.sh" \
     "$bin_dir/lmstudio-download-models"
   run_as_target mkdir -p "$unit_dir"
@@ -632,7 +693,7 @@ EOF
 # Returns: zero after requesting the download and reporting its status.
 lmla_start_background_model_download() {
   printf 'parameters=none\n' >&2
-  local service="${LMSTUDIO_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
+  local service="${LMLA_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
   lmla_install_model_download_service
   run_as_target systemctl --user restart --no-block "$service" 2>/dev/null \
     || log "warn" "could not restart $service now; it will run on the next login."
@@ -671,7 +732,7 @@ EOF
 
 # install_models — component entry: assets, per-model selection, downloads, and
 # switch commands. The selection comes from (in order): an explicit
-# LMSTUDIO_INSTALL_MODELS id list (consumer path), the interactive menu on a real
+# LMLA_INSTALL_MODELS id list (consumer path), the interactive menu on a real
 # terminal, or — when neither applies — the shipped defaults already in the
 # catalog. The chosen selection is written into the user's catalog so downloads,
 # boot-load, and switch commands all follow it.
@@ -681,24 +742,24 @@ install_models() {
   [ -f "$(lmla_target_catalog)" ] && catalog_existed=1
   lmla_install_assets
   if [ "$catalog_existed" = "0" ] \
-    && { [ -n "${LMSTUDIO_ADD_MODELS:-}" ] || [ "${LMSTUDIO_ADD_CUSTOM_MODEL:-0}" = "1" ]; }; then
+    && { [ -n "${LMLA_ADD_MODELS:-}" ] || [ "${LMLA_ADD_CUSTOM_MODEL:-0}" = "1" ]; }; then
     lmla_write_selected_catalog '{"selected_ids":[],"autostart_ids":[]}'
   fi
   local selection=""
-  if [ -n "${LMSTUDIO_INSTALL_MODELS:-}" ]; then
-    selection="$(lmla_selection_from_ids "$LMSTUDIO_INSTALL_MODELS")"
-  elif [ "${LMSTUDIO_ADD_CUSTOM_MODEL:-0}" = "1" ]; then
+  if [ -n "${LMLA_INSTALL_MODELS:-}" ]; then
+    selection="$(lmla_selection_from_ids "$LMLA_INSTALL_MODELS")"
+  elif [ "${LMLA_ADD_CUSTOM_MODEL:-0}" = "1" ]; then
     selection="$(lmla_custom_selection_from_env)"
-  elif [ -n "${LMSTUDIO_ADD_MODELS:-}" ]; then
-    selection="$(lmla_additive_selection_from_ids "$(lmla_target_catalog)" "$LMSTUDIO_ADD_MODELS" "${LMSTUDIO_MAIN_MODEL:-}")"
+  elif [ -n "${LMLA_ADD_MODELS:-}" ]; then
+    selection="$(lmla_additive_selection_from_ids "$(lmla_target_catalog)" "$LMLA_ADD_MODELS" "${LMLA_MAIN_MODEL:-}")"
   elif [ "${LMLA_MODELS_CONFIGURED:-0}" != "1" ] \
     && { [ "${LMLA_INTERACTIVE:-0}" = "1" ] || [ "${LMLA_CONFIGURE_MODELS:-0}" = "1" ]; } \
     && [ -t 0 ] && [ -t 1 ]; then
     selection="$(lmla_run_install_menu)"
   fi
   if [ -n "$selection" ]; then
-    if { [ -n "${LMSTUDIO_ADD_MODELS:-}" ] || [ "${LMSTUDIO_ADD_CUSTOM_MODEL:-0}" = "1" ]; } \
-      && [ -z "${LMSTUDIO_INSTALL_MODELS:-}" ] && [ -f "$(lmla_target_catalog)" ]; then
+    if { [ -n "${LMLA_ADD_MODELS:-}" ] || [ "${LMLA_ADD_CUSTOM_MODEL:-0}" = "1" ]; } \
+      && [ -z "${LMLA_INSTALL_MODELS:-}" ] && [ -f "$(lmla_target_catalog)" ]; then
       lmla_write_selected_catalog_from "$selection" "$(lmla_target_catalog)"
     elif [ "${LMLA_CONFIGURE_MODELS:-0}" = "1" ] && [ -f "$(lmla_target_catalog)" ]; then
       lmla_write_selected_catalog_from "$selection" "$(lmla_target_catalog)"
@@ -708,10 +769,10 @@ install_models() {
   fi
   # Downloads run in the background by default so a multi-GB model never blocks
   # the master installer (and the repositories sequenced after it). Set
-  # LMSTUDIO_DOWNLOAD_MODELS_SYNC=1 to download inline instead (tests, or a
+  # LMLA_DOWNLOAD_MODELS_SYNC=1 to download inline instead (tests, or a
   # standalone run that wants to block until the weights are present).
-  if [ "${LMSTUDIO_DOWNLOAD_MODELS:-1}" = "1" ] \
-    && [ "${LMSTUDIO_DOWNLOAD_MODELS_SYNC:-0}" != "1" ]; then
+  if [ "${LMLA_DOWNLOAD_MODELS:-1}" = "1" ] \
+    && [ "${LMLA_DOWNLOAD_MODELS_SYNC:-0}" != "1" ]; then
     lmla_start_background_model_download
   else
     lmla_download_models
@@ -722,6 +783,7 @@ install_models() {
 # configure_serving — component entry: serve.env, boot script, user service.
 configure_serving() {
   msg "Configuring LM Studio serving (serve.env + boot + user service)"
+  lmla_env_notices
   local catalog_existed=0
   [ -f "$(lmla_target_catalog)" ] && catalog_existed=1
   lmla_install_assets
@@ -732,7 +794,7 @@ configure_serving() {
     lmla_write_selected_catalog '{"selected_ids":[],"autostart_ids":[]}'
   fi
   local env_dir="$TARGET_HOME/.config/lm-studio"
-  local service_name="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
+  local service_name="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
   local boot_script bin_dir
   bin_dir="$(lmla_bin_dir)"
   boot_script="$bin_dir/lmstudio-boot.sh"
@@ -740,14 +802,14 @@ configure_serving() {
   run_as_target tee "$env_dir/serve.env" >/dev/null <<EOF
 # Generated by linux_lmstudio_local_agents — sourced by lmstudio-boot.sh.
 # Export a per-model switch variable to change the active main model, e.g.
-#   LMSTUDIO_USE_QWEN3_8_27B=1   # switch the main slot to Qwen3.8-27B
-# or name a model directly with LMSTUDIO_MAIN_MODEL. Keep-on models (the VibeThinker
+#   LMLA_USE_QWEN3_8_27B=1   # switch the main slot to Qwen3.8-27B
+# or name a model directly with LMLA_MAIN_MODEL. Keep-on models (the VibeThinker
 # model) loads regardless of these settings.
-LMSTUDIO_DAEMON_SETTLE_SECONDS="${LMSTUDIO_DAEMON_SETTLE_SECONDS:-8}"
-LMSTUDIO_DAEMON_MAX_ATTEMPTS="${LMSTUDIO_DAEMON_MAX_ATTEMPTS:-12}"
-LMSTUDIO_CUDA_VISIBLE_DEVICES="${LMSTUDIO_CUDA_VISIBLE_DEVICES:-}"
-LMSTUDIO_LLM_RUNTIME_ALIAS="${LMSTUDIO_LLM_RUNTIME_ALIAS:-}"
-LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
+LMLA_DAEMON_SETTLE_SECONDS="${LMLA_DAEMON_SETTLE_SECONDS:-8}"
+LMLA_DAEMON_MAX_ATTEMPTS="${LMLA_DAEMON_MAX_ATTEMPTS:-12}"
+LMLA_CUDA_VISIBLE_DEVICES="${LMLA_CUDA_VISIBLE_DEVICES:-}"
+LMLA_LLM_RUNTIME_ALIAS="${LMLA_LLM_RUNTIME_ALIAS:-}"
+LMLA_SERVER_START_EXTRA="${LMLA_SERVER_START_EXTRA:-}"
 EOF
   run_as_target mkdir -p "$TARGET_HOME/.config/systemd/user"
   run_as_target tee "$TARGET_HOME/.config/systemd/user/$service_name" >/dev/null <<EOF
@@ -805,7 +867,7 @@ install_lmstudio_core() {
 # Parameters: none. Returns: zero when an executable is available, otherwise one.
 detect_lm_studio_app() {
   printf 'parameters=none\n' >&2
-  local install_dir="${LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio}" status=1
+  local install_dir="${LMLA_APP_INSTALL_DIR:-/opt/lm-studio}" status=1
   if [ -x "$install_dir/lm-studio" ] || [ -x "$install_dir/AppRun" ]; then
     status=0
   fi
@@ -846,16 +908,16 @@ sys.exit(0 if installed else 1)
 # Retained as a manual/diagnostic helper: serving moved into ISC_CORE, so it is
 # no longer referenced from the component manifest.
 detect_serve() {
-  local service_name="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
+  local service_name="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
   [ -f "$TARGET_HOME/.config/systemd/user/$service_name" ]
 }
 
 # Remove the installer-owned LM Studio GUI tree.
-# Parameters: none; LMSTUDIO_APP_INSTALL_DIR identifies the installed app directory.
+# Parameters: none; LMLA_APP_INSTALL_DIR identifies the installed app directory.
 # Returns: zero on removal, absence or sudo deferral; nonzero when unsafe or unsuccessful.
 uninstall_lm_studio_app() {
   printf 'parameters=none\n' >&2
-  local install_dir="${LMSTUDIO_APP_INSTALL_DIR:-/opt/lm-studio}" status=0
+  local install_dir="${LMLA_APP_INSTALL_DIR:-/opt/lm-studio}" status=0
   local marker="$install_dir/.lmstudio-local-agents-version"
   if [ ! -e "$install_dir" ] && [ ! -L "$install_dir" ]; then
     printf '0\n' >&2
@@ -894,7 +956,7 @@ lmla_shared_assets_in_use() {
   # the lmstudio-models helper it calls) is still in use. Check it first and
   # unconditionally, otherwise uninstalling the lm_studio_app row would strip
   # the assets that core serving depends on.
-  local service_name="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
+  local service_name="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
   [ -f "$TARGET_HOME/.config/systemd/user/$service_name" ] && return 0
   # Receipts still cover the lm_studio_app row, plus the legacy `serve`
   # component receipt left behind by installs that predate the core move.
@@ -944,11 +1006,12 @@ uninstall_models() {
   fi
   
   # Remove main model env variable so no active slot is defined
+  lmla_env_var_notice LMLA_MAIN_MODEL
   run_as_target touch "$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf" 2>/dev/null || true  
-  echo "LMSTUDIO_MAIN_MODEL=" | run_as_target tee -a "$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf" >/dev/null 2>&1 || true
+  echo "LMLA_MAIN_MODEL=" | run_as_target tee -a "$TARGET_HOME/.local/share/environment.d/90-lmstudio.conf" >/dev/null 2>&1 || true
   
   # Clear active main model from current session if possible
-  unset LMSTUDIO_MAIN_MODEL 2>/dev/null || true
+  unset LMLA_MAIN_MODEL 2>/dev/null || true
 }
 
 # uninstall_serve - stop/disable and remove the serve user service and its env.
@@ -956,7 +1019,7 @@ uninstall_models() {
 # into ISC_CORE, so the component menu no longer exposes a [u] action for it.
 # Re-running the installer reinstalls the unit.
 uninstall_serve() {
-  local service_name="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
+  local service_name="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
   msg "Removing LM Studio serve user service"
   run_as_target systemctl --user disable --now "$service_name" 2>/dev/null || true
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/$service_name"

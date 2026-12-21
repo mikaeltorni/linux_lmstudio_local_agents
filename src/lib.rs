@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn slug_and_switch_variable_follow_the_python_rules() {
         assert_eq!(slugify_id(" Hello World "), "hello-world");
-        assert_eq!(switch_env_var_for("hello-world"), "LMSTUDIO_USE_HELLO_WORLD");
+        assert_eq!(switch_env_var_for("hello-world"), "LMLA_USE_HELLO_WORLD");
     }
 
     #[test]
@@ -40,7 +40,7 @@ mod tests {
         assert!(plan.install_ids.is_empty());
         assert!(plan.keep_on_ids.is_empty());
         assert_eq!(plan.main_id, "");
-        assert_eq!(plan.main_env_var, "LMSTUDIO_MAIN_MODEL");
+        assert_eq!(plan.main_env_var, "LMLA_MAIN_MODEL");
     }
 
     #[test]

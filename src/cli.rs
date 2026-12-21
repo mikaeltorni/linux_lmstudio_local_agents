@@ -166,7 +166,7 @@ fn cmd_plan_based(command: &str, registry: &Value) -> Result<String, String> {
             .map(|spec| format!("{spec}\n"))
             .collect()),
         "download-list" => {
-            let selected = parse_selection(&env::var("LMSTUDIO_INSTALL_MODELS").unwrap_or_default());
+            let selected = parse_selection(&env::var("LMLA_INSTALL_MODELS").unwrap_or_default());
             let selected_ref = if selected.is_empty() { None } else { Some(selected.as_slice()) };
             Ok(download_specs(registry, selected_ref)?
                 .into_iter()

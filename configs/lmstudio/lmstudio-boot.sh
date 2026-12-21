@@ -4,23 +4,23 @@
 #
 # Managed by linux_lmstudio_local_agents. The set of models to load is decided by
 # scripts/lmstudio_models.py (boot-load), which reads the per-model switch
-# variables (LMSTUDIO_USE_*) and LMSTUDIO_MAIN_MODEL from the environment, so the
+# variables (LMLA_USE_*) and LMLA_MAIN_MODEL from the environment, so the
 # active main model follows whatever the user exported.
 set -euo pipefail
 
 CONFIG_HOME="${HOME}/.config/lmstudio-local-agents"
-CATALOG="${LMSTUDIO_MODEL_CATALOG:-$CONFIG_HOME/configs/lmstudio/model-profiles.json}"
-MODELS_PY="${LMSTUDIO_MODELS_PY:-$HOME/.local/bin/lmstudio-models}"
-SDK_LOADER="${LMSTUDIO_SDK_LOADER:-$HOME/.local/bin/lmstudio-sdk-loader.mjs}"
+CATALOG="${LMLA_MODEL_CATALOG:-$CONFIG_HOME/configs/lmstudio/model-profiles.json}"
+MODELS_PY="${LMLA_MODELS_PY:-$HOME/.local/bin/lmstudio-models}"
+SDK_LOADER="${LMLA_SDK_LOADER:-$HOME/.local/bin/lmstudio-sdk-loader.mjs}"
 NODE_BIN="${NODE_BIN:-node}"
 
 # Canonical serving defaults (fallbacks when serve.env is absent). Sourced before
-# PATH is built so LMSTUDIO_BIN_DIR (the single source of truth for the lms CLI
+# PATH is built so LMLA_BIN_DIR (the single source of truth for the lms CLI
 # location) is honored everywhere below.
 # shellcheck source=/dev/null
 [ -f "$CONFIG_HOME/configs/lmstudio/defaults.sh" ] && . "$CONFIG_HOME/configs/lmstudio/defaults.sh"
-LMSTUDIO_BIN_DIR="${LMSTUDIO_BIN_DIR:-$HOME/.lmstudio/bin}"
-export PATH="${LMSTUDIO_BIN_DIR}:${HOME}/.local/bin:/usr/bin:/bin"
+LMLA_BIN_DIR="${LMLA_BIN_DIR:-$HOME/.lmstudio/bin}"
+export PATH="${LMLA_BIN_DIR}:${HOME}/.local/bin:/usr/bin:/bin"
 # Optional editor autocomplete profile owned by linux_programming_setup.
 # shellcheck source=/dev/null
 [ -f "$HOME/.config/linux-programming-setup/lmstudio/autocomplete.env" ] && \
@@ -32,31 +32,31 @@ ENV_FILE="${HOME}/.config/lm-studio/serve.env"
 SELECTED_MODEL_FILE="${HOME}/.config/lm-studio/selected-model"
 
 # Restore the last runtime selection on boot, unless serve.env explicitly set a
-# switch variable or LMSTUDIO_MAIN_MODEL. lmstudio-model persists profile ids,
+# switch variable or LMLA_MAIN_MODEL. lmstudio-model persists profile ids,
 # command aliases, or model keys; lmstudio-models resolves all of those.
-if [ -z "${LMSTUDIO_MAIN_MODEL:-}" ] && [ -f "$SELECTED_MODEL_FILE" ]; then
-  if ! env | grep -Eq '^LMSTUDIO_USE_[A-Z0-9_]+=.+$'; then
-    LMSTUDIO_MAIN_MODEL="$(tr -d '[:space:]' < "$SELECTED_MODEL_FILE")"
-    export LMSTUDIO_MAIN_MODEL
+if [ -z "${LMLA_MAIN_MODEL:-}" ] && [ -f "$SELECTED_MODEL_FILE" ]; then
+  if ! env | grep -Eq '^LMLA_USE_[A-Z0-9_]+=.+$'; then
+    LMLA_MAIN_MODEL="$(tr -d '[:space:]' < "$SELECTED_MODEL_FILE")"
+    export LMLA_MAIN_MODEL
   fi
 fi
 
-LMSTUDIO_DAEMON_SETTLE_SECONDS="${LMSTUDIO_DAEMON_SETTLE_SECONDS:-8}"
+LMLA_DAEMON_SETTLE_SECONDS="${LMLA_DAEMON_SETTLE_SECONDS:-8}"
 # Number of daemon-up + readiness polls before giving up. A cold machine boot is
 # slower than a warm `systemctl --user restart`, so a single settle is not enough
 # for the headless daemon to answer `lms ps`; retry instead of hard-failing.
-LMSTUDIO_DAEMON_MAX_ATTEMPTS="${LMSTUDIO_DAEMON_MAX_ATTEMPTS:-12}"
-if [ -n "${LMSTUDIO_CUDA_VISIBLE_DEVICES:-}" ]; then
-  export CUDA_VISIBLE_DEVICES="${LMSTUDIO_CUDA_VISIBLE_DEVICES}"
+LMLA_DAEMON_MAX_ATTEMPTS="${LMLA_DAEMON_MAX_ATTEMPTS:-12}"
+if [ -n "${LMLA_CUDA_VISIBLE_DEVICES:-}" ]; then
+  export CUDA_VISIBLE_DEVICES="${LMLA_CUDA_VISIBLE_DEVICES}"
 fi
 
-LMS_CLI="${LMSTUDIO_BIN_DIR}/lms"
+LMS_CLI="${LMLA_BIN_DIR}/lms"
 if [ ! -x "$LMS_CLI" ]; then
   echo "lms not found in PATH (expected ${LMS_CLI})" >&2
   exit 1
 fi
-if [ -n "${LMSTUDIO_LLM_RUNTIME_ALIAS:-}" ]; then
-  "$LMS_CLI" runtime select "${LMSTUDIO_LLM_RUNTIME_ALIAS}" >/dev/null 2>&1 || true
+if [ -n "${LMLA_LLM_RUNTIME_ALIAS:-}" ]; then
+  "$LMS_CLI" runtime select "${LMLA_LLM_RUNTIME_ALIAS}" >/dev/null 2>&1 || true
 fi
 
 # Bring the headless daemon to a state where the `lms` CLI can authenticate to
@@ -74,21 +74,21 @@ fi
 #     `lms daemon up`) regenerates them; removing them yields ENOENT instead.
 restart_lmstudio_daemon() {
   local attempt
-  for attempt in $(seq 1 "${LMSTUDIO_DAEMON_MAX_ATTEMPTS}"); do
+  for attempt in $(seq 1 "${LMLA_DAEMON_MAX_ATTEMPTS}"); do
     if "$LMS_CLI" ps --json >/dev/null 2>&1; then
       return 0
     fi
-    echo "[boot] LM Studio headless daemon not ready yet (attempt ${attempt}/${LMSTUDIO_DAEMON_MAX_ATTEMPTS}); restarting" >&2
+    echo "[boot] LM Studio headless daemon not ready yet (attempt ${attempt}/${LMLA_DAEMON_MAX_ATTEMPTS}); restarting" >&2
     "$LMS_CLI" server stop >/dev/null 2>&1 || true
     pkill -u "$(id -un)" -f '(^|/)llmster( |$)' || true
     sleep 2
     "$LMS_CLI" daemon up >/dev/null 2>&1 || true
-    sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
+    sleep "${LMLA_DAEMON_SETTLE_SECONDS}"
   done
   if "$LMS_CLI" ps --json >/dev/null 2>&1; then
     return 0
   fi
-  echo "[boot] LM Studio headless daemon failed to start after ${LMSTUDIO_DAEMON_MAX_ATTEMPTS} attempts" >&2
+  echo "[boot] LM Studio headless daemon failed to start after ${LMLA_DAEMON_MAX_ATTEMPTS} attempts" >&2
   exit 1
 }
 

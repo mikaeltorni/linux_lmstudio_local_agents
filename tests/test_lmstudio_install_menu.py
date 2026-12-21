@@ -62,8 +62,8 @@ def test_initial_state_matches_shipped_defaults(profiles):
     assert sel["selected_ids"] == []
     assert sel["autostart_ids"] == []
     rendered = menu.render(state)
-    assert "LMSTUDIO_USE_VIBETHINKER" in rendered
-    assert "LMSTUDIO_USE_QWEN3_8_27B" in rendered
+    assert "LMLA_USE_VIBETHINKER" in rendered
+    assert "LMLA_USE_QWEN3_8_27B" in rendered
 
 
 def test_toggle_install_clears_autostart(profiles):

@@ -78,7 +78,7 @@ def sdk_loader_args(profile: dict, load_key: str) -> list[str]:
     installed_loader = Path(__file__).resolve().with_name("lmstudio-sdk-loader.mjs")
     source_loader = Path(__file__).resolve().with_name("lmstudio_sdk_loader.mjs")
     default_loader = installed_loader if installed_loader.exists() else source_loader
-    loader = Path(os.environ.get("LMSTUDIO_SDK_LOADER", default_loader))
+    loader = Path(os.environ.get("LMLA_SDK_LOADER", default_loader))
     args = [
         os.environ.get("NODE_BIN", "node"),
         str(loader),

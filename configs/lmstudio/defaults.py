@@ -6,7 +6,7 @@ that import this should assign: globals().update(get_defaults()).
 
   from defaults import get_defaults
   D = get_defaults()
-  alias = D["LMSTUDIO_LLM_RUNTIME_ALIAS"]
+  alias = D["LMLA_LLM_RUNTIME_ALIAS"]
 
 CONFIG_DIR is resolved relative to this file, so the defaults.sh location is
 always correct as long as defaults.py stays beside defaults.sh.

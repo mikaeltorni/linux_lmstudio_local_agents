@@ -14,7 +14,7 @@ use url::Url;
 pub(crate) const TRUTHY: &[&str] = &["1", "true", "yes", "y", "on"];
 
 /// Fallback top-level switch variable when the registry omits `main_env_var`.
-pub(crate) const DEFAULT_MAIN_ENV_VAR: &str = "LMSTUDIO_MAIN_MODEL";
+pub(crate) const DEFAULT_MAIN_ENV_VAR: &str = "LMLA_MAIN_MODEL";
 
 /// Load a registry file and require its `profiles` list.
 ///
@@ -250,14 +250,14 @@ pub(crate) fn slugify_id(value: &str) -> String {
 /// * `model_id` - the profile id.
 ///
 /// # Returns
-/// The `LMSTUDIO_USE_<ID>` variable name.
+/// The `LMLA_USE_<ID>` variable name.
 pub(crate) fn switch_env_var_for(model_id: &str) -> String {
     let pattern = Regex::new(r"[^A-Z0-9]+").expect("env pattern");
     let suffix = pattern
         .replace_all(&model_id.to_ascii_uppercase(), "_")
         .trim_matches('_')
         .to_string();
-    format!("LMSTUDIO_USE_{suffix}")
+    format!("LMLA_USE_{suffix}")
 }
 
 /// Map a Hugging Face direct GGUF URL to LM Studio's indexed repository layout.

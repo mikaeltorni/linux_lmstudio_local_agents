@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 TRUTHY = {"1", "true", "yes", "y", "on"}
 
 #: Fallback top-level switch variable when the registry omits ``main_env_var``.
-DEFAULT_MAIN_ENV_VAR = "LMSTUDIO_MAIN_MODEL"
+DEFAULT_MAIN_ENV_VAR = "LMLA_MAIN_MODEL"
 
 
 def is_truthy(value: object) -> bool:
@@ -457,10 +457,10 @@ def switch_env_var_for(model_id: str) -> str:
         model_id: A profile id (typically a slug from :func:`slugify_id`).
 
     Returns:
-        str: ``LMSTUDIO_USE_<UPPER>`` with non-alphanumerics turned into ``_``.
+        str: ``LMLA_USE_<UPPER>`` with non-alphanumerics turned into ``_``.
     """
     suffix = re.sub(r"[^A-Z0-9]+", "_", str(model_id).upper()).strip("_")
-    return f"LMSTUDIO_USE_{suffix}"
+    return f"LMLA_USE_{suffix}"
 
 
 def custom_profile_from_source(source: str) -> dict:
@@ -615,7 +615,7 @@ def require_custom_download_sha256(profile: dict) -> None:
     if parsed.scheme in {"http", "https"} and not (profile.get("sha256") or "").strip():
         raise ValueError(
             "custom model download URL requires a sha256 pin "
-            "(set LMSTUDIO_CUSTOM_MODEL_SHA256); refusing to download unverified"
+            "(set LMLA_CUSTOM_MODEL_SHA256); refusing to download unverified"
         )
     print(None, file=sys.stderr)
 
@@ -792,7 +792,7 @@ def apply_install_selection(
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the CLI argument parser. Parameters: none. Returns: the configured ArgumentParser covering every subcommand flag.
 
-    The ``download-list`` command honors the ``LMSTUDIO_INSTALL_MODELS``
+    The ``download-list`` command honors the ``LMLA_INSTALL_MODELS``
     environment variable (a comma/space separated list of model ids) so a
     consumer like linux_programming_setup can request only the vibethinker model.
     """
@@ -898,7 +898,7 @@ def _run_plan_command(args: argparse.Namespace, registry: dict) -> int:
         for spec in boot_load_specs(registry, plan):
             print(BOOT_LOAD_FIELD_SEPARATOR.join(boot_load_value(spec[field]) for field in BOOT_LOAD_FIELDS))
     elif args.command == "download-list":
-        selected = _parse_selection(os.environ.get("LMSTUDIO_INSTALL_MODELS"))
+        selected = _parse_selection(os.environ.get("LMLA_INSTALL_MODELS"))
         for spec in download_specs(registry, selected):
             print(DOWNLOAD_FIELD_SEPARATOR.join(str(spec[field]) for field in DOWNLOAD_FIELDS))
     else:

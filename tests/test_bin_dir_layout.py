@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Structural tests for the LM Studio CLI filesystem layout.
 
-LMSTUDIO_BIN_DIR is the single source of truth for where the `lms` CLI lives.
+LMLA_BIN_DIR is the single source of truth for where the `lms` CLI lives.
 The boot script and external consumers (e.g. agent_command_center's
 lmstudio-log-runner) must resolve it from defaults.sh instead of hardcoding
 "~/.lmstudio/bin", so a non-default install location only has to change here.
@@ -19,16 +19,16 @@ INSTALLER = ROOT / "scripts" / "install_standalone.sh"
 
 
 def test_defaults_define_overridable_bin_dir():
-    """defaults.sh exports an overridable LMSTUDIO_BIN_DIR with the conventional default."""
+    """defaults.sh exports an overridable LMLA_BIN_DIR with the conventional default."""
     source = DEFAULTS.read_text(encoding="utf-8")
-    assert 'LMSTUDIO_BIN_DIR="${LMSTUDIO_BIN_DIR:-$HOME/.lmstudio/bin}"' in source
+    assert 'LMLA_BIN_DIR="${LMLA_BIN_DIR:-$HOME/.lmstudio/bin}"' in source
 
 
 def test_boot_script_uses_bin_dir_variable():
-    """The boot script resolves the lms CLI via LMSTUDIO_BIN_DIR, not a literal path."""
+    """The boot script resolves the lms CLI via LMLA_BIN_DIR, not a literal path."""
     source = BOOT.read_text(encoding="utf-8")
-    assert 'LMS_CLI="${LMSTUDIO_BIN_DIR}/lms"' in source
-    assert 'export PATH="${LMSTUDIO_BIN_DIR}:' in source
+    assert 'LMS_CLI="${LMLA_BIN_DIR}/lms"' in source
+    assert 'export PATH="${LMLA_BIN_DIR}:' in source
     # The old hardcoded CLI path must be gone.
     assert 'LMS_CLI="${HOME}/.lmstudio/bin/lms"' not in source
 
@@ -37,8 +37,8 @@ def test_boot_script_restores_persisted_selection():
     """Boot honors the last lmstudio-model selection when no env switch is set."""
     source = BOOT.read_text(encoding="utf-8")
     assert 'SELECTED_MODEL_FILE="${HOME}/.config/lm-studio/selected-model"' in source
-    assert 'LMSTUDIO_MAIN_MODEL="$(tr -d \'[:space:]\' < "$SELECTED_MODEL_FILE")"' in source
-    assert "env | grep -Eq '^LMSTUDIO_USE_[A-Z0-9_]+=.+$'" in source
+    assert 'LMLA_MAIN_MODEL="$(tr -d \'[:space:]\' < "$SELECTED_MODEL_FILE")"' in source
+    assert "env | grep -Eq '^LMLA_USE_[A-Z0-9_]+=.+$'" in source
 
 
 def test_boot_script_recovers_unauthable_daemon():
@@ -46,9 +46,9 @@ def test_boot_script_recovers_unauthable_daemon():
     re-killing and bringing it back, not by polling a stuck daemon once."""
     source = BOOT.read_text(encoding="utf-8")
     # Configurable attempt budget with a sane default.
-    assert 'LMSTUDIO_DAEMON_MAX_ATTEMPTS="${LMSTUDIO_DAEMON_MAX_ATTEMPTS:-12}"' in source
+    assert 'LMLA_DAEMON_MAX_ATTEMPTS="${LMLA_DAEMON_MAX_ATTEMPTS:-12}"' in source
     # The recovery loops over attempts instead of hard-failing on the first miss.
-    assert 'for attempt in $(seq 1 "${LMSTUDIO_DAEMON_MAX_ATTEMPTS}"); do' in source
+    assert 'for attempt in $(seq 1 "${LMLA_DAEMON_MAX_ATTEMPTS}"); do' in source
     # Each attempt checks authentication first (leave a healthy daemon alone) and
     # tears the daemon down before bringing it back up when auth fails.
     assert 'if "$LMS_CLI" ps --json >/dev/null 2>&1; then' in source
@@ -62,16 +62,16 @@ def test_boot_script_recovers_unauthable_daemon():
 
 def test_defaults_define_daemon_max_attempts():
     """defaults.sh and the generated serve.env carry the daemon retry budget."""
-    assert 'LMSTUDIO_DAEMON_MAX_ATTEMPTS="12"' in DEFAULTS.read_text(encoding="utf-8")
+    assert 'LMLA_DAEMON_MAX_ATTEMPTS="12"' in DEFAULTS.read_text(encoding="utf-8")
     lib = (ROOT / "lib" / "lm_studio.sh").read_text(encoding="utf-8")
-    assert 'LMSTUDIO_DAEMON_MAX_ATTEMPTS="${LMSTUDIO_DAEMON_MAX_ATTEMPTS:-12}"' in lib
+    assert 'LMLA_DAEMON_MAX_ATTEMPTS="${LMLA_DAEMON_MAX_ATTEMPTS:-12}"' in lib
 
 
 def test_defaults_select_qwen_optimized_cuda_runtime():
     """The boot service selects the benchmarked CUDA runtime used for Qwen3."""
     source = DEFAULTS.read_text(encoding="utf-8")
     assert (
-        'LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"'
+        'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"'
         in source
     )
 
@@ -87,7 +87,7 @@ def test_boot_script_forwards_native_mtp_speculation():
 def test_boot_script_uses_sdk_loader_for_advanced_profiles():
     """Boot must preserve KV quantization and checkpoint tuning unsupported by lms."""
     source = BOOT.read_text(encoding="utf-8")
-    assert 'SDK_LOADER="${LMSTUDIO_SDK_LOADER:-$HOME/.local/bin/lmstudio-sdk-loader.mjs}"' in source
+    assert 'SDK_LOADER="${LMLA_SDK_LOADER:-$HOME/.local/bin/lmstudio-sdk-loader.mjs}"' in source
     assert 'advanced_args=("$NODE_BIN" "$SDK_LOADER"' in source
     assert 'advanced_args+=(--k-cache "$k_cache")' in source
     assert 'advanced_args+=(--v-cache "$v_cache")' in source

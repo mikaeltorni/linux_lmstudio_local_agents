@@ -13,21 +13,21 @@ LM_STUDIO_VERSION="0.4.21-2"
 # is installed. The boot script and any consumer that bakes the path into a
 # generated script (e.g. agent_command_center's lmstudio-log-runner) resolve this
 # instead of hardcoding "~/.lmstudio/bin". Overridable for non-default installs.
-LMSTUDIO_BIN_DIR="${LMSTUDIO_BIN_DIR:-$HOME/.lmstudio/bin}"
+LMLA_BIN_DIR="${LMLA_BIN_DIR:-$HOME/.lmstudio/bin}"
 
 # ── Serving / daemon behaviour ────────────────────────────────────────────────
-LMSTUDIO_DOWNLOAD_MODELS="1"          # set 0 only for offline/test installation
-LMSTUDIO_DAEMON_SETTLE_SECONDS="8"    # wait after lms daemon up before loading
-LMSTUDIO_DAEMON_MAX_ATTEMPTS="12"     # daemon-up readiness polls before giving up (cold boot is slow)
-LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
-LMSTUDIO_CUDA_VISIBLE_DEVICES=""
+LMLA_DOWNLOAD_MODELS="1"          # set 0 only for offline/test installation
+LMLA_DAEMON_SETTLE_SECONDS="8"    # wait after lms daemon up before loading
+LMLA_DAEMON_MAX_ATTEMPTS="12"     # daemon-up readiness polls before giving up (cold boot is slow)
+LMLA_ENABLE_LOCAL_SERVICE="1"
+LMLA_CUDA_VISIBLE_DEVICES=""
 # Newer llama.cpp adds Qwen3.8 support and improves throughput on
 # NVIDIA GPUs while retaining the CUDA 12 compatibility floor used by LM Studio.
-LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
-LMSTUDIO_USER_SERVICE_NAME="lmstudio-serve.service"
-LMSTUDIO_SERVER_START_EXTRA=""
+LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
+LMLA_USER_SERVICE_NAME="lmstudio-serve.service"
+LMLA_SERVER_START_EXTRA=""
 
 # ── Fallback boot flags (used when a model profile omits them) ─────────────────
-LMSTUDIO_BOOT_CONTEXT="131072"
-LMSTUDIO_BOOT_GPU="max"
-LMSTUDIO_BOOT_PARALLEL="1"
+LMLA_BOOT_CONTEXT="131072"
+LMLA_BOOT_GPU="max"
+LMLA_BOOT_PARALLEL="1"
