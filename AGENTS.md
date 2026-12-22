@@ -21,6 +21,8 @@ for local model serving.
 - `scripts/lmstudio_models.py`, `scripts/lmstudio_model_selector.py`, and
   `scripts/lmstudio_install_menu.py` — retained Python implementations with
   tests; the registry implementation also serves as a Rust parity reference.
+  `lmstudio_models.py` re-exports the custom-model helpers that live in
+  `scripts/lmstudio_custom_profiles.py`.
 - `lib/lm_studio.sh` — LM Studio install + serve.env + boot script + user
   service management.
 
