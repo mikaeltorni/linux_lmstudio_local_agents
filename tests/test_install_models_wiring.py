@@ -259,7 +259,7 @@ def test_hugging_face_source_environment_uses_lm_studio_download_metadata(tmp_pa
 
 
 def test_download_scripts_route_catalog_sources_through_lms_get():
-    library = (ROOT / "lib" / "lm_studio.sh").read_text(encoding="utf-8")
+    library = (ROOT / "lib" / "lm_studio_models.sh").read_text(encoding="utf-8")
     background = (ROOT / "scripts" / "lmstudio_download_models.sh").read_text(encoding="utf-8")
     assert 'lms get --gguf --yes "$download_source"' in library
     assert 'lms get --gguf --yes "$download_source"' in background
