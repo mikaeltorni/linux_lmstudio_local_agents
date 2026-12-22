@@ -167,55 +167,40 @@ def resolve_load_key(profile: dict, lms: Path) -> str:
 
 
 @log_call(LOGGER)
-def load_model(profile: dict, lms: Path) -> subprocess.CompletedProcess[str]:
-    """Load one profile and return the CLI result."""
-    load_key = resolve_load_key(profile, lms)
-    LOGGER.info("Loading LM Studio model: %s", profile_identifier(profile))
-    target_identifier = profile_identifier(profile)
-    # Check if already loaded; if so, skip load entirely (saves time and avoids
-    # "already exists" errors when the initial state check failed).
+def is_model_loaded(profile: dict, lms: Path) -> bool:
+    """Return whether LM Studio already serves the profile's exact model."""
     ps_check = run_lms(lms, "ps", "--json", check=False)
-    if ps_check.returncode == 0:
-        try:
-            loaded_items = json.loads(ps_check.stdout)
-            if any(loaded_model_matches_profile(item, profile) for item in loaded_items):
-                LOGGER.info("Model already loaded: %s", target_identifier)
-                return subprocess.CompletedProcess(args=(), returncode=0, stdout="", stderr="")
-        except json.JSONDecodeError:
-            pass  # Proceed to unload/load on JSON parse failure
-    # Evict any existing instance first. The boot script already does this per
-    # model, but the runtime switch path needs it too: LM Studio rejects
-    # ``lms load`` when the requested identifier is already present, so an
-    # explicit unload avoids spurious "already exists" failures.
-    for unload_key in (target_identifier, profile["model_key"]):
-        unload_result = run_lms(lms, "unload", unload_key, check=False)
-        if unload_result.returncode == 0:
-            # Poll until the model is no longer present before proceeding
-            for _ in range(10):
-                ps_check = run_lms(lms, "ps", "--json", check=False)
-                if ps_check.returncode != 0:
-                    break
-                try:
-                    loaded_items = json.loads(ps_check.stdout)
-                    loaded_ids = {
-                        item.get("identifier") or item.get("modelKey")
-                        for item in loaded_items
-                    }
-                    if target_identifier not in loaded_ids and profile["model_key"] not in loaded_ids:
-                        break
-                except json.JSONDecodeError:
-                    pass
-                time.sleep(0.5)
-    if uses_advanced_loader(profile):
-        LOGGER.info("Using LM Studio SDK loader for advanced cache settings: %s", target_identifier)
-        return subprocess.run(
-            sdk_loader_args(profile, load_key),
-            check=False,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+    if ps_check.returncode != 0:
+        return False
+    try:
+        loaded_items = json.loads(ps_check.stdout)
+    except json.JSONDecodeError:
+        return False
+    return any(loaded_model_matches_profile(item, profile) for item in loaded_items)
 
+
+@log_call(LOGGER)
+def wait_until_unloaded(keys: tuple[str, ...], lms: Path) -> None:
+    """Poll ``lms ps`` until none of the keys is loaded, for at most ten tries."""
+    for _ in range(10):
+        ps_check = run_lms(lms, "ps", "--json", check=False)
+        if ps_check.returncode != 0:
+            return
+        try:
+            loaded_ids = {
+                item.get("identifier") or item.get("modelKey")
+                for item in json.loads(ps_check.stdout)
+            }
+            if loaded_ids.isdisjoint(keys):
+                return
+        except json.JSONDecodeError:
+            pass
+        time.sleep(0.5)
+
+
+@log_call(LOGGER)
+def lms_load_args(profile: dict, load_key: str) -> list[str]:
+    """Return the ``lms load`` arguments for one profile."""
     args = [
         "load",
         "-c",
@@ -225,14 +210,45 @@ def load_model(profile: dict, lms: Path) -> subprocess.CompletedProcess[str]:
         "--parallel",
         str(profile["parallel"]),
         "--identifier",
-        target_identifier,
+        profile_identifier(profile),
     ]
     if profile.get("ttl"):
         args.extend(["--ttl", str(profile["ttl"])])
     if profile.get("speculative_draft_mtp"):
         args.append("--speculative-draft-mtp")
     args.extend([load_key, "-y"])
-    return run_lms(lms, *args, check=False)
+    return args
+
+
+@log_call(LOGGER)
+def load_model(profile: dict, lms: Path) -> subprocess.CompletedProcess[str]:
+    """Load one profile and return the CLI result."""
+    load_key = resolve_load_key(profile, lms)
+    target_identifier = profile_identifier(profile)
+    LOGGER.info("Loading LM Studio model: %s", target_identifier)
+    # Skipping an already loaded model saves time and avoids "already exists"
+    # errors when the initial state check failed.
+    if is_model_loaded(profile, lms):
+        LOGGER.info("Model already loaded: %s", target_identifier)
+        return subprocess.CompletedProcess(args=(), returncode=0, stdout="", stderr="")
+    # Evict any existing instance first. The boot script already does this per
+    # model, but the runtime switch path needs it too: LM Studio rejects
+    # ``lms load`` when the requested identifier is already present, so an
+    # explicit unload avoids spurious "already exists" failures.
+    keys = (target_identifier, profile["model_key"])
+    for unload_key in keys:
+        if run_lms(lms, "unload", unload_key, check=False).returncode == 0:
+            wait_until_unloaded(keys, lms)
+    if uses_advanced_loader(profile):
+        LOGGER.info("Using LM Studio SDK loader for advanced cache settings: %s", target_identifier)
+        return subprocess.run(
+            sdk_loader_args(profile, load_key),
+            check=False,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    return run_lms(lms, *lms_load_args(profile, load_key), check=False)
 
 
 def switchable_profiles(profiles: list[dict]) -> list[dict]:
