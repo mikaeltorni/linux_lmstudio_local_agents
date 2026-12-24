@@ -103,7 +103,14 @@ bash install.sh --uninstall models               # model list and commands; keep
 sudo bash install.sh --uninstall lm_studio_app   # desktop app only; keeps models and the server
 ```
 
-Stopping the server and all other flags are covered in the [installer reference](docs/configuration.md#installer-commands).
+These two commands leave the background server in place. To remove everything, follow [remove the whole project](docs/configuration.md#remove-the-whole-project). All other flags are in the [installer reference](docs/configuration.md#installer-commands).
+
+### What the installer changes
+
+- With `sudo`: installs the Ubuntu packages `curl`, `unzip`, `wget`, `xdg-utils` and `nodejs`, puts the desktop app in `/opt/lm-studio` and adds the `/usr/local/bin/lm-studio` command.
+- In your home folder: LM Studio's server in `~/.lmstudio`, helper commands in `~/.local/bin`, settings in `~/.config`, and a service that starts the server at login. The [full file list](docs/configuration.md#files-and-services) has every path.
+
+The server starts during the install, so no restart is needed. If a new command such as `lmstudio-model` is not found, make sure `~/.local/bin` is on your `PATH`, then open a new terminal.
 
 ## Switch GGUF models and check the server
 
