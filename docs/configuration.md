@@ -114,6 +114,34 @@ systemctl --user disable --now lmstudio-serve.service
 
 Running the installer again turns it back on.
 
+### Remove the whole project
+
+Stop and remove the services first, because the helper commands are kept while the server service still exists:
+
+```bash
+systemctl --user disable --now lmstudio-serve.service
+systemctl --user stop lmstudio-model-download.service
+rm -f ~/.config/systemd/user/lmstudio-serve.service ~/.config/systemd/user/lmstudio-model-download.service
+rm -f ~/.config/lm-studio/serve.env
+systemctl --user daemon-reload
+bash install.sh --uninstall models
+sudo bash install.sh --uninstall lm_studio_app
+```
+
+An error about a service that is not loaded is harmless. Ubuntu packages stay installed because other programs may use them.
+
+LM Studio itself, its settings and your downloaded models remain in `~/.lmstudio`. Delete that folder only if you no longer want any of them; this cannot be undone.
+
+## Installer log
+
+The installer writes details to `.log/installer_components.log` inside the project folder. These variables change that:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `ISC_LOG_DIR` | `.log` in the project folder | Folder for the log |
+| `ISC_LOG_NAME` | `installer_components.log` | Log file name |
+| `ISC_LOG_LEVEL` | `debug` | Least important messages to keep: `verbose`, `debug`, `info`, `warn` or `error` |
+
 ## Download safety
 
 The desktop app and the headless server installer are checked against pinned SHA-256 values before they run. The headless server is pinned to version `0.1.5-1`. The desktop app is unpacked and checked in a temporary folder first, so a failed download cannot leave a broken `/opt/lm-studio`. The installer refuses to delete an app folder that it did not create.
