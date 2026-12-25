@@ -20,7 +20,7 @@ lmla_selection_from_ids() {
 # lmla_additive_selection_from_ids — build a selection payload by adding model
 # ids to the user's existing catalog without dropping already selected or custom
 # models. This is the consumer path for repositories that own default local
-# models (ACC's Qwen3.8-27B and programming setup's vibethinker).
+# models (ACC's Qwen4-35B-A3B and programming setup's vibethinker).
 lmla_additive_selection_from_ids() {
   local existing_catalog="$1" requested_ids="$2"
   local requested_main="${3:-}"
@@ -201,7 +201,7 @@ lmla_start_background_model_download() {
 }
 
 # lmla_install_switch_commands — generate a small command per model that switches
-# the active main model to it (e.g. `qwen3.8-27b` or `vibethinker`).
+# the active main model to it (e.g. `qwen4-35b-a3b` or `vibethinker`).
 lmla_install_switch_commands() {
   local catalog bin_dir
   catalog="$(lmla_target_catalog)"

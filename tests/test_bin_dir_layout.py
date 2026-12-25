@@ -31,10 +31,10 @@ def test_defaults_define_daemon_max_attempts():
 
 
 def test_defaults_select_qwen_optimized_cuda_runtime():
-    """The boot service selects the benchmarked CUDA runtime used for Qwen3."""
+    """The boot service selects the benchmarked CUDA runtime used for Qwen4."""
     source = DEFAULTS.read_text(encoding="utf-8")
     assert (
-        'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"'
+        'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.89.0"'
         in source
     )
 

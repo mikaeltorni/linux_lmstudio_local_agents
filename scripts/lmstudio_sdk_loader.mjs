@@ -12,12 +12,25 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+/**
+ * Parse CLI arguments into key-value options and boolean flags.
+ * Parameters: argv - command-line argument strings after the script path.
+ * Returns: object with `values` map and `flags` set.
+ */
 function parseArgs(argv) {
+  console.error(`parseArgs: argv_len=${argv.length}`);
   const values = {};
   const flags = new Set();
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
-    if (["--dry-run", "--mtp", "--flash-attention", "--offload-kv-cache"].includes(token)) {
+    if ([
+      "--dry-run",
+      "--mtp",
+      "--flash-attention",
+      "--offload-kv-cache",
+      "--no-gpu-strict-vram-cap",
+      "--no-keep-model-in-memory",
+    ].includes(token)) {
       flags.add(token);
       continue;
     }
@@ -27,7 +40,9 @@ function parseArgs(argv) {
     values[token] = argv[index + 1];
     index += 1;
   }
-  return { values, flags };
+  const result = { values, flags };
+  console.error(`parseArgs: values=${Object.keys(values).length} flags=${flags.size}`);
+  return result;
 }
 
 function required(values, name) {
@@ -49,7 +64,13 @@ function gpuSetting(raw) {
   return { ratio };
 }
 
+/**
+ * Build the LM Studio SDK load payload from parsed options and flags.
+ * Parameters: values - option map; flags - boolean flag set.
+ * Returns: model load request object with identifier, config, and ttl.
+ */
 function buildRequest(values, flags) {
+  console.error(`buildRequest: model=${values["--model"]} identifier=${values["--identifier"]} flags=${flags.size}`);
   const model = required(values, "--model");
   const identifier = required(values, "--identifier");
   const config = {
@@ -57,11 +78,11 @@ function buildRequest(values, flags) {
     maxParallelPredictions: integer(values, "--parallel", 1),
     useUnifiedKvCache: false,
     gpu: gpuSetting(values["--gpu"] ?? "max"),
-    gpuStrictVramCap: true,
+    gpuStrictVramCap: !flags.has("--no-gpu-strict-vram-cap"),
     flashAttention: flags.has("--flash-attention"),
     offloadKVCacheToGpu: flags.has("--offload-kv-cache"),
     speculativeDraftMtp: flags.has("--mtp"),
-    keepModelInMemory: true,
+    keepModelInMemory: !flags.has("--no-keep-model-in-memory"),
   };
   const optional = [
     ["--k-cache", "llamaKCacheQuantizationType"],
@@ -76,7 +97,9 @@ function buildRequest(values, flags) {
       ? values[argument]
       : integer(values, argument, 0);
   }
-  return { model, identifier, config, ttl: integer(values, "--ttl", 0) };
+  const result = { model, identifier, config, ttl: integer(values, "--ttl", 0) };
+  console.error(`buildRequest: identifier=${result.identifier} contextLength=${result.config.contextLength}`);
+  return result;
 }
 
 function sdkCandidates() {

@@ -11,13 +11,18 @@ LOADER = ROOT / "scripts" / "lmstudio_sdk_loader.mjs"
 
 
 def test_dry_run_maps_4090_tps_load_config():
-    """The helper maps every benchmarked 4090 flag to the official SDK config."""
+    """The helper maps every benchmarked 4090 flag to the official SDK config.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     result = subprocess.run(
         [
             "node", str(LOADER), "--dry-run",
-            "--model", "qwen3.8-27b@q3_k_xl",
-            "--identifier", "qwen3.8-27b",
-            "--context-length", "98304",
+            "--model", "qwen4-35b-a3b-uncensored-heretic-v3",
+            "--identifier", "qwen4-35b-a3b",
+            "--context-length", "131072",
             "--gpu", "max",
             "--parallel", "1",
             "--k-cache", "q8_0",
@@ -28,6 +33,8 @@ def test_dry_run_maps_4090_tps_load_config():
             "--mtp",
             "--flash-attention",
             "--offload-kv-cache",
+            "--no-gpu-strict-vram-cap",
+            "--no-keep-model-in-memory",
         ],
         text=True,
         capture_output=True,
@@ -36,12 +43,14 @@ def test_dry_run_maps_4090_tps_load_config():
 
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
-    assert payload["model"] == "qwen3.8-27b@q3_k_xl"
-    assert payload["identifier"] == "qwen3.8-27b"
+    assert payload["model"] == "qwen4-35b-a3b-uncensored-heretic-v3"
+    assert payload["identifier"] == "qwen4-35b-a3b"
     config = payload["config"]
-    assert config["contextLength"] == 98304
+    assert config["contextLength"] == 131072
     assert config["maxParallelPredictions"] == 1
     assert config["gpu"] == {"ratio": "max"}
+    assert config["gpuStrictVramCap"] is False
+    assert config["keepModelInMemory"] is False
     assert config["llamaKCacheQuantizationType"] == "q8_0"
     assert config["llamaVCacheQuantizationType"] == "q8_0"
     assert config["contextCheckpoints"] == 4
@@ -50,6 +59,7 @@ def test_dry_run_maps_4090_tps_load_config():
     assert config["speculativeDraftMtp"] is True
     assert config["flashAttention"] is True
     assert config["offloadKVCacheToGpu"] is True
+    print(None)
 
 
 def test_loader_searches_nested_standard_plugin_directories():

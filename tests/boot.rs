@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const QWEN_PATH: &str = "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q3_K_XL.gguf";
+const QWEN_PATH: &str = "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf";
 
 /// Fake `lms`: logs calls, lists `ls`, rejects `ps` until `daemon up` when `locked`
 /// exists, and rejects `server start` once per line of `server-errors`.
@@ -92,15 +92,15 @@ fn run(home: &Path) -> (Output, String) {
 fn chosen_model_loads_with_its_settings() {
     println!("parameters=none");
     let home = home("chosen");
-    settings(&home, "export LMLA_USE_QWEN3_8_27B=1\nLMLA_CUDA_VISIBLE_DEVICES=1");
+    settings(&home, "export LMLA_USE_QWEN4_35B_A3B=1\nLMLA_CUDA_VISIBLE_DEVICES=1");
     let (output, calls) = run(&home);
     assert!(output.status.success(), "{output:?}");
-    let expected = format!("sdk {}/.local/bin/lmstudio-sdk-loader.mjs --model local-qwen --identifier qwen3.8-27b", home.display());
+    let expected = format!("sdk {}/.local/bin/lmstudio-sdk-loader.mjs --model local-qwen --identifier qwen4-35b-a3b", home.display());
     assert!(calls.contains(&expected), "{calls}");
-    for part in ["--context-length 98304", "--k-cache q8_0", "--flash-attention --offload-kv-cache --mtp gpu=1", "lms runtime select "] {
+    for part in ["--context-length 131072", "--k-cache q8_0", "--flash-attention --offload-kv-cache --mtp --no-gpu-strict-vram-cap --no-keep-model-in-memory gpu=1", "lms runtime select "] {
         assert!(calls.contains(part), "{part}: {calls}");
     }
-    assert!(calls.find("lms unload qwen3.8-27b") < calls.find("sdk "), "{calls}");
+    assert!(calls.find("lms unload qwen4-35b-a3b") < calls.find("sdk "), "{calls}");
     assert!(calls.trim_end().ends_with("lms server start"), "{calls}");
     fs::remove_dir_all(home).unwrap();
     println!("()");
@@ -113,7 +113,7 @@ fn chosen_model_loads_with_its_settings() {
 fn model_failures_do_not_stop_the_server() {
     println!("parameters=none");
     let home = home("models");
-    settings(&home, "export LMLA_USE_QWEN3_8_27B=1");
+    settings(&home, "export LMLA_USE_QWEN4_35B_A3B=1");
     fs::write(home.join("load-fails"), "").unwrap();
     let (output, _) = run(&home);
     assert!(output.status.success());
@@ -165,17 +165,17 @@ fn main_model_replaces_the_startup_model() {
     let home = home("main");
     let path = home.join(".config/lmstudio-local-agents/configs/lmstudio/model-profiles.json");
     for (startup, saved, extra, expected) in [
-        (true, "", "", "qwen3.8-27b"),
+        (true, "", "", "qwen4-35b-a3b"),
         (true, "vibethinker\n", "", "vibethinker"),
-        (true, "vibethinker\n", "LMLA_MAIN_MODEL=qwen3.8-27b", "qwen3.8-27b"),
+        (true, "vibethinker\n", "LMLA_MAIN_MODEL=qwen4-35b-a3b", "qwen4-35b-a3b"),
         (true, "", "LMLA_MAIN_MODEL=vibethinker", "vibethinker"),
-        (true, "", "export LMLA_USE_QWEN3_8_27B=1\nLMLA_MAIN_MODEL=vibethinker", "qwen3.8-27b"),
-        (true, "unknown\n", "", "qwen3.8-27b"),
+        (true, "", "export LMLA_USE_QWEN4_35B_A3B=1\nLMLA_MAIN_MODEL=vibethinker", "qwen4-35b-a3b"),
+        (true, "unknown\n", "", "qwen4-35b-a3b"),
         (false, "vibethinker\n", "", ""),
     ] {
         let mut catalog: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         for profile in catalog["profiles"].as_array_mut().unwrap() {
-            profile["default_startup"] = json!(startup && profile["id"] == "qwen3.8-27b");
+            profile["default_startup"] = json!(startup && profile["id"] == "qwen4-35b-a3b");
         }
         fs::write(&path, catalog.to_string()).unwrap();
         fs::write(home.join(".config/lm-studio/selected-model"), saved).unwrap();
