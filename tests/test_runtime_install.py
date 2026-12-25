@@ -606,7 +606,7 @@ def test_daemon_installer_pins_are_plain_constants():
     print("parameters=none")
     source = LIBRARY.read_text(encoding="utf-8")
     assert (
-        'LMLA_DAEMON_INSTALLER_PIN_SHA256="ec4f02263b53f89f6b058af0aafd2da7f00ed54f3f4d4d8d2cadce97efbc484b"'
+        'LMLA_DAEMON_INSTALLER_PIN_SHA256="43594cd6f56830e8e7d90cb5b179244e4e14f5d9020fed860998ea9a23286c64"'
         in source
     )
     assert 'LMLA_DAEMON_INSTALLER_PIN_SHA256="${' not in source
