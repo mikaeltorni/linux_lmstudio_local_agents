@@ -29,7 +29,7 @@ Models in one group replace each other. Ungrouped models are added, and LM Studi
 
 ## How the active model is chosen
 
-1. The first model whose own variable, such as `LMLA_USE_QWEN3_8_27B`, is set to a true value
+1. The first model whose own variable, such as `LMLA_USE_QWEN4_35B_A3B`, is set to a true value
 2. The model named by `LMLA_MAIN_MODEL`
 3. The model last chosen with a switch command, when neither variable is set
 4. The catalog's default main model
@@ -39,7 +39,7 @@ At login, this choice replaces the model set to start. If no such model is set t
 ## Install models without the menu
 
 ```bash
-LMLA_INSTALL_MODELS=qwen3.8-27b,vibethinker bash install.sh --select models
+LMLA_INSTALL_MODELS=qwen4-35b-a3b,vibethinker bash install.sh --select models
 ```
 
 Without that variable, `--select models` applies the catalog as it is. The shipped catalog selects no models, so nothing downloads.
@@ -48,15 +48,16 @@ Without that variable, `--select models` applies the catalog as it is. The shipp
 
 | Profile | Model | Shipped settings |
 | --- | --- | --- |
-| `qwen3.8-27b` | Qwen3.8-27B, Unsloth Dynamic 3.0 UD-Q3_K_XL | Not installed, not started, default main model; 98,304-token context, on the graphics card |
+| `qwen4-35b-a3b` | Qwen4-35B-A3B Uncensored Heretic v3, GSQ-RCO-IQ3_S (MTP) | Not installed, not started, default main model; 131,072-token context, weights and cache on the graphics card |
 | `vibethinker` | VibeThinker 1.5B, Q4_K_M | Not installed, not started; 8,192-token context, on the processor |
 
-### Qwen3.8-27B
+### Qwen4-35B-A3B
 
-- The API name stays `qwen3.8-27b`. An internal name picks the exact compression when several copies exist.
-- It loads through LM Studio's JavaScript SDK, using `lmstudio-sdk-loader.mjs` and Node.js, because `lms load` has no options for conversation-cache compression and context checkpoints. The helper finds the SDK inside LM Studio's own plugins and writes load failures to the service log.
-- It never unloads when idle.
-- The weights and cache fit on a 24 GB RTX 4090 with a 98,304-token context, leaving room for the desktop. A 131,072-token context also fits but leaves almost none.
+- The API name stays `qwen4-35b-a3b`, mapped to LM Studio's indexed `qwen4-35b-a3b-uncensored-heretic-v3` key.
+- It ships as two SHA-256-pinned GGUF files (16.6 GB model weights + 11.5 GB n-gram table). The downloader fetches and verifies both files automatically.
+- It loads through LM Studio's JavaScript SDK, using `lmstudio-sdk-loader.mjs` and Node.js, because `lms load` has no options for conversation-cache compression, context checkpoints, or turning off the strict VRAM cap and memory lock so the n-gram table stays lazily memory-mapped instead of spilling layers to the processor.
+- It uses native multi-token prediction (MTP) and never unloads when idle.
+- On a 24 GB RTX 4090, all transformer layers plus a 131,072-token Q8 conversation cache fit in graphics memory (~21.9 GiB used), leaving ~2 GiB free for the desktop.
 
 ### VibeThinker
 
@@ -98,7 +99,7 @@ bash install.sh --select models
 
 | Command | What it does |
 | --- | --- |
-| `qwen3.8-27b`, `vibethinker-1.5b` | Switch to that model; created for installed models |
+| `qwen4-35b-a3b`, `vibethinker-1.5b` | Switch to that model; created for installed models |
 | `lmstudio-model PROFILE` | Switch the main model, remember it and print its key |
 | `lmstudio-model --restore` | Load the remembered model |
 | `lmstudio-models COMMAND --catalog PATH` | Read or edit the catalog; used by the installer and services |

@@ -17,7 +17,7 @@ It installs [LM Studio](https://lmstudio.ai/), a desktop app for running AI mode
 - Installs the LM Studio desktop app and its headless server, which needs no open window.
 - Starts the server at login as `lmstudio-serve.service`, a systemd user service.
 - Offers a menu to choose which GGUF models to download and which to load at startup.
-- Switches the active model with one command, such as `qwen3.8-27b`.
+- Switches the active model with one command, such as `qwen4-35b-a3b`.
 - Resumes interrupted downloads in the background and checks pinned files by SHA-256.
 - Downloads no model unless you ask for one.
 
@@ -57,7 +57,7 @@ sudo bash install.sh --default
 bash install.sh --reconfigure models
 
 # Install one model without the menu
-LMLA_INSTALL_MODELS=qwen3.8-27b bash install.sh --select models
+LMLA_INSTALL_MODELS=qwen4-35b-a3b bash install.sh --select models
 ```
 
 ### Inspect the installer components
@@ -115,8 +115,8 @@ The server starts during the install, so no restart is needed. If a new command 
 ## Switch GGUF models and check the server
 
 ```bash
-qwen3.8-27b                  # make an installed model the active one
-lmstudio-model qwen3.8-27b   # the same, by profile name
+qwen4-35b-a3b                  # make an installed model the active one
+lmstudio-model qwen4-35b-a3b   # the same, by profile name
 lmstudio-model --restore     # load the last chosen model again
 ~/.lmstudio/bin/lms ps       # list loaded models
 systemctl --user restart lmstudio-serve.service
@@ -126,7 +126,7 @@ The choice is remembered across restarts. The project ships two model profiles, 
 
 | Profile | Best for | Download | Memory setup |
 | --- | --- | --- | --- |
-| `qwen3.8-27b` | Coding agents, with a 98,304-token context | 13.1 GB | Fully on the graphics card |
+| `qwen4-35b-a3b` | Uncensored coding agents (Qwen4-35B-A3B Heretic v3), 131,072-token context | 28.1 GB (2 files) | Weights and cache on the graphics card; n-gram table stays on disk/RAM |
 | `vibethinker` | Older editor autocomplete setups; command `vibethinker-1.5b` | 1.1 GB | Processor only |
 
 You can add others from Hugging Face. The [model guide](docs/models.md) covers the menu, custom models and startup choices.
@@ -138,7 +138,7 @@ All variables are optional.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `LMLA_MAIN_MODEL` | unset | Model to use as the active one |
-| `LMLA_USE_QWEN3_8_27B` | unset | Set to `1` to make Qwen3.8-27B active |
+| `LMLA_USE_QWEN4_35B_A3B` | unset | Set to `1` to make Qwen4-35B-A3B active |
 | `LMLA_USE_VIBETHINKER` | unset | Set to `1` to make VibeThinker active |
 | `LMLA_INSTALL_MODELS` | unset | Models to install without the menu, separated by commas |
 | `LMLA_ADD_MODELS` | unset | Models to add to an existing selection |
@@ -175,7 +175,7 @@ A default install downloads none. Check `~/.lmstudio/bin/lms ls` for downloaded 
 
 ## Related projects
 
-- [Linux Codex and Claude Code setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup) connects Qwen3.8-27B and custom models to coding agents.
+- [Linux Codex and Claude Code setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup) connects Qwen4-35B-A3B and custom models to coding agents.
 - [Linux Programming Setup](https://github.com/mikaeltorni/linux_programming_setup) connects VibeThinker and custom models to editors.
 - [Linux Agent Command Center](https://github.com/mikaeltorni/linux_agent_command_center) uses the running service.
 
