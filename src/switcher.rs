@@ -61,11 +61,22 @@ fn selected_profile(profiles: &[Value], requested: Option<&str>, state_file: &Pa
     }).cloned().ok_or_else(|| format!("Unknown LM Studio model profile: {selected}"))
 }
 
+/// Load the selected profile and free the slot used by the other switchable models.
+///
+/// When the load fails, the model that was active before the switch is loaded again.
+///
+/// Parameters: profile - the requested profile; profiles - every catalog profile; lms - LM Studio CLI.
+///
+/// Returns: `Ok(())` when the profile is active, or the load failure.
 fn switch_model(profile: &Value, profiles: &[Value], lms: &Path) -> Result<(), String> {
+    eprintln!("switch_model: profile={} profiles={} lms={}", identifier(profile), profiles.len(), lms.display());
     let _ = run_lms(lms, &["server", "start"]);
     let loaded = run_lms(lms, &["ps", "--json"]);
     let loaded_items = parse_list(&loaded.stdout);
     let candidates: Vec<&Value> = profiles.iter().filter(|item| !item.get("default_keep_on").and_then(Value::as_bool).unwrap_or(false)).collect();
+    let previous = candidates.iter().find(|candidate| {
+        loaded.code == 0 && loaded_items.iter().any(|item| loaded_matches(item, candidate))
+    });
     for candidate in &candidates {
         if text(candidate, "id") == text(profile, "id") {
             continue;
@@ -79,17 +90,38 @@ fn switch_model(profile: &Value, profiles: &[Value], lms: &Path) -> Result<(), S
         }
     }
     if loaded.code == 0 && loaded_items.iter().any(|item| loaded_matches(item, profile)) {
+        eprintln!("switch_model: already active");
         return Ok(());
     }
     let result = load_model(profile, lms);
     if result.code != 0 {
         let message = if result.stderr.is_empty() { result.stdout } else { result.stderr };
         if !message.is_empty() {
-            eprint!("{message}");
+            eprintln!("{}", message.trim_end());
         }
-        return Err(format!("Failed to load LM Studio model: {}", identifier(profile)));
+        if let Some(previous) = previous.filter(|item| text(item, "id") != text(profile, "id")) {
+            restore_previous(previous, lms);
+        }
+        let failure = format!("Failed to load LM Studio model: {}", identifier(profile));
+        eprintln!("switch_model: failed");
+        return Err(failure);
     }
+    eprintln!("switch_model: loaded");
     Ok(())
+}
+
+/// Load the previously active model again after a failed switch.
+///
+/// Parameters: previous - the profile that was active; lms - LM Studio CLI.
+///
+/// Returns: nothing; a failed restore is reported on stderr.
+fn restore_previous(previous: &Value, lms: &Path) {
+    eprintln!("restore_previous: previous={} lms={}", identifier(previous), lms.display());
+    let restored = load_model(previous, lms);
+    if restored.code != 0 {
+        eprintln!("Failed to restore previous model: {}", identifier(previous));
+    }
+    eprintln!("restore_previous: code={}", restored.code);
 }
 
 fn load_model(profile: &Value, lms: &Path) -> Outcome {
