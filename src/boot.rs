@@ -60,14 +60,26 @@ fn boot_scalar(value: &Value) -> String {
 
 /// Build the boot-load spec lines for the models active at boot.
 ///
-/// # Arguments
-/// * `registry` - the parsed registry.
-/// * `plan` - a resolved plan.
-/// * `env_map` - environment mapping; reads `std::env` when `None`.
+/// Parameters: registry - parsed catalog; plan - resolved plan; env_map - environment, or `None` for the real one.
 ///
-/// # Returns
-/// One unit-separated spec line per active model, or an error message.
+/// Returns: one unit-separated line per active model, or an error message.
 pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Option<&serde_json::Map<String, Value>>) -> Result<Vec<String>, String> {
+    eprintln!("boot_load_specs: main={}", plan.main_id);
+    let lines: Vec<String> = boot_models(registry, plan, env_map)?
+        .iter()
+        .map(|spec| BOOT_FIELDS.iter().map(|field| boot_scalar(&spec[field])).collect::<Vec<_>>().join(&FIELD_SEPARATOR.to_string()))
+        .collect();
+    eprintln!("boot_load_specs: count={}", lines.len());
+    Ok(lines)
+}
+
+/// Resolve the models active at boot with their complete load settings.
+///
+/// Parameters: registry - parsed catalog; plan - resolved plan; env_map - environment, or `None` for the real one.
+///
+/// Returns: one object with every `BOOT_FIELDS` key per active model, or an error message.
+pub(crate) fn boot_models(registry: &Value, plan: &ModelPlan, env_map: Option<&serde_json::Map<String, Value>>) -> Result<Vec<Value>, String> {
+    eprintln!("boot_models: main={}", plan.main_id);
     if plan.install_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -101,7 +113,7 @@ pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Optio
             active.push(selected.clone());
         }
     }
-    let mut lines = Vec::new();
+    let mut models = Vec::new();
     let mut seen = HashSet::new();
     for profile in active {
         let pid = profile.get("id").and_then(Value::as_str).unwrap_or("").to_string();
@@ -129,14 +141,10 @@ pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Optio
             "flash_attention": profile.get("flash_attention").and_then(Value::as_bool).unwrap_or(true),
             "offload_kv_cache_to_gpu": profile.get("offload_kv_cache_to_gpu").and_then(Value::as_bool).unwrap_or(true),
         });
-        let line = BOOT_FIELDS
-            .iter()
-            .map(|field| boot_scalar(&spec[field]))
-            .collect::<Vec<_>>()
-            .join(&FIELD_SEPARATOR.to_string());
-        lines.push(line);
+        models.push(spec);
     }
-    Ok(lines)
+    eprintln!("boot_models: count={}", models.len());
+    Ok(models)
 }
 
 /// Parse a comma/space separated id list.

@@ -14,7 +14,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = ROOT / "configs" / "lmstudio" / "defaults.sh"
-BOOT = ROOT / "configs" / "lmstudio" / "lmstudio-boot.sh"
 INSTALLER = ROOT / "scripts" / "install_standalone.sh"
 
 
@@ -22,42 +21,6 @@ def test_defaults_define_overridable_bin_dir():
     """defaults.sh exports an overridable LMLA_BIN_DIR with the conventional default."""
     source = DEFAULTS.read_text(encoding="utf-8")
     assert 'LMLA_BIN_DIR="${LMLA_BIN_DIR:-$HOME/.lmstudio/bin}"' in source
-
-
-def test_boot_script_uses_bin_dir_variable():
-    """The boot script resolves the lms CLI via LMLA_BIN_DIR, not a literal path."""
-    source = BOOT.read_text(encoding="utf-8")
-    assert 'LMS_CLI="${LMLA_BIN_DIR}/lms"' in source
-    assert 'export PATH="${LMLA_BIN_DIR}:' in source
-    # The old hardcoded CLI path must be gone.
-    assert 'LMS_CLI="${HOME}/.lmstudio/bin/lms"' not in source
-
-
-def test_boot_script_restores_persisted_selection():
-    """Boot honors the last lmstudio-model selection when no env switch is set."""
-    source = BOOT.read_text(encoding="utf-8")
-    assert 'SELECTED_MODEL_FILE="${HOME}/.config/lm-studio/selected-model"' in source
-    assert 'LMLA_MAIN_MODEL="$(tr -d \'[:space:]\' < "$SELECTED_MODEL_FILE")"' in source
-    assert "env | grep -Eq '^LMLA_USE_[A-Z0-9_]+=.+$'" in source
-
-
-def test_boot_script_recovers_unauthable_daemon():
-    """Cold boot can leave a daemon whose passkey the CLI rejects; recover by
-    re-killing and bringing it back, not by polling a stuck daemon once."""
-    source = BOOT.read_text(encoding="utf-8")
-    # Configurable attempt budget with a sane default.
-    assert 'LMLA_DAEMON_MAX_ATTEMPTS="${LMLA_DAEMON_MAX_ATTEMPTS:-12}"' in source
-    # The recovery loops over attempts instead of hard-failing on the first miss.
-    assert 'for attempt in $(seq 1 "${LMLA_DAEMON_MAX_ATTEMPTS}"); do' in source
-    # Each attempt checks authentication first (leave a healthy daemon alone) and
-    # tears the daemon down before bringing it back up when auth fails.
-    assert 'if "$LMS_CLI" ps --json >/dev/null 2>&1; then' in source
-    assert "pkill -u \"$(id -un)\" -f '(^|/)llmster( |$)'" in source
-    assert '"$LMS_CLI" daemon up' in source
-    # The passkey files must never be deleted — the CLI reads them and the daemon
-    # regenerates them; removing them yields ENOENT instead of a fresh key.
-    import re
-    assert not re.search(r"\brm\b[^\n]*lms-key", source)
 
 
 def test_defaults_define_daemon_max_attempts():
@@ -74,27 +37,6 @@ def test_defaults_select_qwen_optimized_cuda_runtime():
         'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"'
         in source
     )
-
-
-def test_boot_script_forwards_native_mtp_speculation():
-    """Model profiles can make native MTP speculative decoding explicit at boot."""
-    source = BOOT.read_text(encoding="utf-8")
-    assert "speculative_draft_mtp" in source
-    assert "speculative_args=(--speculative-draft-mtp)" in source
-    assert '"${speculative_args[@]}"' in source
-
-
-def test_boot_script_uses_sdk_loader_for_advanced_profiles():
-    """Boot must preserve KV quantization and checkpoint tuning unsupported by lms."""
-    source = BOOT.read_text(encoding="utf-8")
-    assert 'SDK_LOADER="${LMLA_SDK_LOADER:-$HOME/.local/bin/lmstudio-sdk-loader.mjs}"' in source
-    assert 'advanced_args=("$NODE_BIN" "$SDK_LOADER"' in source
-    assert 'advanced_args+=(--k-cache "$k_cache")' in source
-    assert 'advanced_args+=(--v-cache "$v_cache")' in source
-    assert 'advanced_args+=(--context-checkpoints "$context_checkpoints")' in source
-    assert "read -r model_key load_key model_path context" in source
-    assert 'resolve_load_key "$load_key" "$model_path"' in source
-    assert 'lmstudio-snippets" resolve-load-key' in source
 
 
 def test_model_tools_are_installed_with_the_sdk_loader():

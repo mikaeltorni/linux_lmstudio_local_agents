@@ -1,13 +1,11 @@
 //! Model registry resolution for LM Studio local agents.
 //!
-//! Filesystem and `lms`
-//! work stay in the installer and the model selector.
-//!
 //! This facade declares the focused sibling modules and re-exports the public
 //! entry point; the implementation lives in `cli`, `registry`, `plan`, `boot`,
-//! `custom`, `menu`, and `switcher`.
+//! `boot_server`, `download`, `custom`, `menu`, and `switcher`.
 
 mod boot;
+mod boot_server;
 mod cli;
 mod custom;
 pub mod download;
@@ -16,6 +14,7 @@ mod plan;
 mod registry;
 pub mod switcher;
 
+pub use boot_server::{boot, Boot};
 pub use cli::run;
 
 pub(crate) use custom::{custom_profile_from_source, normalize_custom_profile};

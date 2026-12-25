@@ -95,7 +95,7 @@ lmla_env_notices() {
     LMLA_ADD_MODELS LMLA_ADD_CUSTOM_MODEL LMLA_CUSTOM_MODEL_NAME LMLA_CUSTOM_MODEL_KEY \
     LMLA_CUSTOM_MODEL_URL LMLA_CUSTOM_MODEL_SHA256 LMLA_CUSTOM_MODEL_SOURCE \
     LMLA_CUSTOM_MODEL_ROLE LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR LMLA_SDK_LOADER \
-    LMLA_SDK_PATH LMLA_MODELS_CLI LMLA_MODELS_PY LMLA_CATALOG \
+    LMLA_SDK_PATH LMLA_MODELS_CLI LMLA_CATALOG \
     LMLA_MODEL_SELECTION_JSON LMLA_INTERACTIVE; do
     lmla_env_var_notice "$var"
   done
@@ -484,6 +484,7 @@ lmla_install_assets() {
   run_as_target install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-install-menu" "$bin_dir/lmstudio-install-menu"
   run_as_target install -D -m 0755 "$LMLA_DIR/scripts/lmstudio_sdk_loader.mjs" "$bin_dir/lmstudio-sdk-loader.mjs"
   run_as_target install -D -m 0755 "$LMLA_CONFIG_DIR/lmstudio-boot.sh" "$bin_dir/lmstudio-boot.sh"
+  run_as_target install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-boot" "$bin_dir/lmstudio-boot"
 }
 
 # configure_serving — component entry: serve.env, boot script, user service.
@@ -693,7 +694,7 @@ uninstall_models() {
   else
     run_as_target rm -f \
       "$bin_dir/lmstudio-models" "$bin_dir/lmstudio-model" \
-      "$bin_dir/lmstudio-boot.sh" "$bin_dir/lmla_logging_utils.py" \
+      "$bin_dir/lmstudio-boot.sh" "$bin_dir/lmstudio-boot" "$bin_dir/lmla_logging_utils.py" \
       "$bin_dir/lmstudio-sdk-loader.mjs" \
       "$bin_dir/lmstudio-snippets" "$bin_dir/lmstudio-install-menu"
   fi

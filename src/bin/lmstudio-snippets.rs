@@ -1,9 +1,8 @@
-//! Catalog snippets the installer and boot script.
+//! Catalog snippets for the installer.
 
 use serde_json::Value;
 use std::env;
 use std::fs;
-use std::io::{self, Read};
 use std::path::Path;
 
 fn main() {
@@ -27,7 +26,6 @@ fn run(args: Vec<String>) -> Result<String, String> {
         "additive-selection" => additive_selection(&args[1], &args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("")),
         "switch-commands" => switch_commands(&args[1], false),
         "stale-commands" => switch_commands(&args[1], true),
-        "resolve-load-key" => resolve_load_key(&args[1], args.get(2).map(String::as_str).unwrap_or("")),
         other => Err(format!("unknown command: {other}")),
     }
 }
@@ -107,29 +105,6 @@ fn switch_commands(catalog: &str, stale: bool) -> Result<String, String> {
         }
     }
     if lines.is_empty() { Ok(String::new()) } else { Ok(format!("{}\n", lines.join("\n"))) }
-}
-
-fn resolve_load_key(desired: &str, model_path: &str) -> Result<String, String> {
-    let mut raw = String::new();
-    io::stdin().read_to_string(&mut raw).map_err(|err| err.to_string())?;
-    let items: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
-    for item in &items {
-        if item.get("modelKey").and_then(Value::as_str) == Some(desired) {
-            return Ok(format!("{desired}\n"));
-        }
-    }
-    if !model_path.is_empty() {
-        for item in &items {
-            let path = item.get("path").and_then(Value::as_str);
-            let indexed = item.get("indexedModelIdentifier").and_then(Value::as_str);
-            if path == Some(model_path) || indexed == Some(model_path) {
-                if let Some(key) = item.get("modelKey").and_then(Value::as_str) {
-                    return Ok(format!("{key}\n"));
-                }
-            }
-        }
-    }
-    Ok(String::new())
 }
 
 fn read_json(path: &str) -> Result<Value, String> {
