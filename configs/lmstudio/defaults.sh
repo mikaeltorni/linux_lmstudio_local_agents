@@ -21,9 +21,9 @@ LMLA_DAEMON_SETTLE_SECONDS="8"    # wait after lms daemon up before loading
 LMLA_DAEMON_MAX_ATTEMPTS="12"     # daemon-up readiness polls before giving up (cold boot is slow)
 LMLA_ENABLE_LOCAL_SERVICE="1"
 LMLA_CUDA_VISIBLE_DEVICES=""
-# Newer llama.cpp adds Qwen3.8 support and improves throughput on
+# Bundled llama.cpp 2.89.0 adds Qwen4-35B-A3B (PLE n-gram + MTP) support on
 # NVIDIA GPUs while retaining the CUDA 12 compatibility floor used by LM Studio.
-LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
+LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.89.0"
 LMLA_USER_SERVICE_NAME="lmstudio-serve.service"
 LMLA_SERVER_START_EXTRA=""
 

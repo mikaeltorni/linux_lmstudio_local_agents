@@ -42,7 +42,7 @@ def test_models_component_advertises_nested_configurator():
 
 def test_configure_component_writes_selection_without_downloading(tmp_path):
     """The nested screen contract should persist choices but perform no download."""
-    selection = json.dumps({"selected_ids": ["qwen3.8-27b"], "autostart_ids": ["qwen3.8-27b"]})
+    selection = json.dumps({"selected_ids": ["qwen4-35b-a3b"], "autostart_ids": ["qwen4-35b-a3b"]})
     proc = _run(
         tmp_path,
         f"export LMLA_MODEL_SELECTION_JSON={selection!r}",
@@ -50,7 +50,7 @@ def test_configure_component_writes_selection_without_downloading(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     catalog = _catalog(tmp_path)
-    assert [p["id"] for p in catalog["profiles"] if p["default_install"]] == ["qwen3.8-27b"]
+    assert [p["id"] for p in catalog["profiles"] if p["default_install"]] == ["qwen4-35b-a3b"]
     assert not (tmp_path / ".config/systemd/user/lmstudio-model-download.service").exists()
     before = json.dumps(catalog, sort_keys=True)
     repeated = _run(
@@ -98,18 +98,18 @@ def test_consumer_selection_writes_customized_catalog(tmp_path):
     """LMLA_INSTALL_MODELS installs only the named models in the catalog."""
     proc = _run(
         tmp_path,
-        'export LMLA_INSTALL_MODELS="vibethinker qwen3.8-27b"',
+        'export LMLA_INSTALL_MODELS="vibethinker qwen4-35b-a3b"',
         call="install_models",
     )
     assert proc.returncode == 0, proc.stderr
     catalog = _catalog(tmp_path)
     installed = [p["id"] for p in catalog["profiles"] if p["default_install"]]
-    assert set(installed) == {"vibethinker", "qwen3.8-27b"}
+    assert set(installed) == {"vibethinker", "qwen4-35b-a3b"}
     main = [p["id"] for p in catalog["profiles"] if p["default_main"]]
-    assert main == ["qwen3.8-27b"]
+    assert main == ["qwen4-35b-a3b"]
     # Both explicitly selected, non-keep-on models receive switch commands.
     bin_dir = tmp_path / ".local/bin"
-    assert (bin_dir / "qwen3.8-27b").exists()
+    assert (bin_dir / "qwen4-35b-a3b").exists()
     assert (bin_dir / "vibethinker").exists()
     # Core tools are installed regardless.
     assert (bin_dir / "lmstudio-models").exists()
@@ -120,7 +120,7 @@ def test_fresh_additive_consumer_installs_only_requested_model(tmp_path):
     """An additive request on a clean home must not inherit every shipped default."""
     proc = _run(
         tmp_path,
-        'export LMLA_ADD_MODELS="qwen3.8-27b"\nexport LMLA_MAIN_MODEL="qwen3.8-27b"',
+        'export LMLA_ADD_MODELS="qwen4-35b-a3b"\nexport LMLA_MAIN_MODEL="qwen4-35b-a3b"',
         call="install_models",
     )
     assert proc.returncode == 0, proc.stderr
@@ -128,7 +128,7 @@ def test_fresh_additive_consumer_installs_only_requested_model(tmp_path):
         profile["id"] for profile in _catalog(tmp_path)["profiles"]
         if profile["default_install"]
     }
-    assert installed == {"qwen3.8-27b"}
+    assert installed == {"qwen4-35b-a3b"}
 
 
 def test_serve_preserves_customized_catalog(tmp_path):
@@ -184,7 +184,7 @@ def test_empty_selection_writes_core_only_catalog(tmp_path):
     catalog = _catalog(tmp_path)
     assert not any(p["default_install"] for p in catalog["profiles"])
     bin_dir = tmp_path / ".local/bin"
-    for cmd in ("qwen3.8-27b", "vibethinker"):
+    for cmd in ("qwen4-35b-a3b", "vibethinker"):
         assert not (bin_dir / cmd).exists()
     # The serving tools are still installed — the core is intact.
     assert (bin_dir / "lmstudio-models").exists()
@@ -204,15 +204,15 @@ def test_additive_selection_preserves_existing_custom_models(tmp_path):
 
     second = _run(
         tmp_path,
-        'export LMLA_ADD_MODELS="qwen3.8-27b"\nexport LMLA_MAIN_MODEL="qwen3.8-27b"',
+        'export LMLA_ADD_MODELS="qwen4-35b-a3b"\nexport LMLA_MAIN_MODEL="qwen4-35b-a3b"',
         call="install_models",
     )
     assert second.returncode == 0, second.stderr
     catalog = _catalog(tmp_path)
     installed = {p["id"] for p in catalog["profiles"] if p["default_install"]}
     main = [p["id"] for p in catalog["profiles"] if p["default_main"]]
-    assert {"my-model", "qwen3.8-27b"} <= installed
-    assert main == ["qwen3.8-27b"]
+    assert {"my-model", "qwen4-35b-a3b"} <= installed
+    assert main == ["qwen4-35b-a3b"]
 
 
 def test_custom_model_environment_adds_main_profile(tmp_path):
@@ -264,7 +264,7 @@ def test_default_path_installs_no_models(tmp_path):
     catalog = _catalog(tmp_path)
     installed = {p["id"] for p in catalog["profiles"] if p["default_install"]}
     assert installed == set()
-    assert not (tmp_path / ".local/bin/qwen3.8-27b").exists()
+    assert not (tmp_path / ".local/bin/qwen4-35b-a3b").exists()
 
 
 def test_reconfigure_removes_stale_qwen_wrapper_and_preserves_user_edits(tmp_path):
@@ -272,8 +272,8 @@ def test_reconfigure_removes_stale_qwen_wrapper_and_preserves_user_edits(tmp_pat
     source_catalog = json.loads(
         (ROOT / "configs/lmstudio/model-profiles.json").read_text(encoding="utf-8")
     )
-    source_catalog["schema_version"] = 14
-    qwen = next(profile for profile in source_catalog["profiles"] if profile["id"] == "qwen3.8-27b")
+    source_catalog["schema_version"] = 15
+    qwen = next(profile for profile in source_catalog["profiles"] if profile["id"] == "qwen4-35b-a3b")
     qwen.update({"default_install": True, "default_main": True, "default_startup": True})
     catalog_path = tmp_path / ".config/lmstudio-local-agents/configs/lmstudio/model-profiles.json"
     catalog_path.parent.mkdir(parents=True)
@@ -281,11 +281,11 @@ def test_reconfigure_removes_stale_qwen_wrapper_and_preserves_user_edits(tmp_pat
 
     bin_dir = tmp_path / ".local/bin"
     bin_dir.mkdir(parents=True)
-    qwen_wrapper = bin_dir / "qwen3.8-27b"
+    qwen_wrapper = bin_dir / "qwen4-35b-a3b"
     qwen_wrapper.write_text(
         "#!/usr/bin/env bash\n"
-        "# Switch the active LM Studio main model to qwen3.8-27b.\n"
-        f'exec "{bin_dir}/lmstudio-model" "qwen3.8-27b" "$@"\n',
+        "# Switch the active LM Studio main model to qwen4-35b-a3b.\n"
+        f'exec "{bin_dir}/lmstudio-model" "qwen4-35b-a3b" "$@"\n',
         encoding="utf-8",
     )
     edited_vibethinker_wrapper = bin_dir / "vibethinker"
@@ -301,7 +301,7 @@ def test_reconfigure_removes_stale_qwen_wrapper_and_preserves_user_edits(tmp_pat
 
     assert proc.returncode == 0, proc.stderr
     upgraded = _catalog(tmp_path)
-    qwen = next(profile for profile in upgraded["profiles"] if profile["id"] == "qwen3.8-27b")
+    qwen = next(profile for profile in upgraded["profiles"] if profile["id"] == "qwen4-35b-a3b")
     assert qwen["default_install"] is False
     assert not qwen_wrapper.exists()
     assert edited_vibethinker_wrapper.read_text(encoding="utf-8") == edited_content
@@ -351,7 +351,7 @@ def test_updated_model_selection_restarts_running_download(tmp_path):
         'systemctl() { if [[ "$*" == *"lmstudio-model-download.service" ]]; then '
         f'printf "%s\\n" "$*" >> "{trace}"; fi; }}'
     )
-    for selection in ("vibethinker", "vibethinker qwen3.8-27b"):
+    for selection in ("vibethinker", "vibethinker qwen4-35b-a3b"):
         process = _run(
             tmp_path,
             f'{mock}\nexport LMLA_INSTALL_MODELS="{selection}" LMLA_DOWNLOAD_MODELS=1',
@@ -407,7 +407,7 @@ def test_uninstall_models_removes_assets_when_nothing_else_needs_them(tmp_path):
     """With no serve unit present the helpers are still fully cleaned up."""
     proc = _run(
         tmp_path,
-        'export LMLA_INSTALL_MODELS="qwen3.8-27b"',
+        'export LMLA_INSTALL_MODELS="qwen4-35b-a3b"',
         call="install_models\nuninstall_models",
     )
     assert proc.returncode == 0, proc.stderr

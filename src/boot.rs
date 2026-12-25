@@ -27,6 +27,8 @@ pub(crate) const BOOT_FIELDS: &[&str] = &[
     "physical_batch_size",
     "flash_attention",
     "offload_kv_cache_to_gpu",
+    "gpu_strict_vram_cap",
+    "keep_model_in_memory",
 ];
 
 /// Download-list fields, in wire order.
@@ -166,6 +168,8 @@ pub(crate) fn boot_models(registry: &Value, plan: &ModelPlan, env_map: Option<&s
             "physical_batch_size": profile.get("physical_batch_size").cloned().unwrap_or(Value::String(String::new())),
             "flash_attention": profile.get("flash_attention").and_then(Value::as_bool).unwrap_or(true),
             "offload_kv_cache_to_gpu": profile.get("offload_kv_cache_to_gpu").and_then(Value::as_bool).unwrap_or(true),
+            "gpu_strict_vram_cap": profile.get("gpu_strict_vram_cap").and_then(Value::as_bool).unwrap_or(true),
+            "keep_model_in_memory": profile.get("keep_model_in_memory").and_then(Value::as_bool).unwrap_or(true),
         });
         models.push(spec);
     }

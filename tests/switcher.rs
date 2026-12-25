@@ -128,7 +128,7 @@ impl Drop for Fixture {
     }
 }
 
-const QWEN_PATH: &str = "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q3_K_XL.gguf";
+const QWEN_PATH: &str = "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf";
 
 /// A failed load must bring back the model that was active before the switch.
 ///
@@ -138,15 +138,15 @@ fn failed_switch_restores_the_previous_model() {
     println!("parameters=none");
     let fake = Fixture::new("restore-previous");
     fake.set("ps", r#"[{"identifier":"alternate-coder","modelKey":"alternate-coder-key","path":"example/alternate-coder.gguf"}]"#);
-    fake.set("broken", "qwen3.8-27b@q3_k_xl");
-    let output = fake.run(&["qwen3.8-27b"]);
+    fake.set("broken", "qwen4-35b-a3b-uncensored-heretic-v3");
+    let output = fake.run(&["qwen4-35b-a3b"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("load failed") && stderr.contains("Failed to load LM Studio model: qwen3.8-27b"), "{stderr}");
+    assert!(stderr.contains("load failed") && stderr.contains("Failed to load LM Studio model: qwen4-35b-a3b"), "{stderr}");
     let loads = fake.loads();
     assert_eq!(loads.len(), 2, "{loads:?}");
-    assert!(loads[0].contains("qwen3.8-27b@q3_k_xl"));
+    assert!(loads[0].contains("qwen4-35b-a3b-uncensored-heretic-v3"));
     assert_eq!(loads[1], "load -c 40960 --gpu max --parallel 1 --identifier alternate-coder --ttl 60 --speculative-draft-mtp alternate-coder-key -y");
     assert!(!fake.dir.join("state/selected").exists());
     println!("()");
@@ -159,12 +159,12 @@ fn failed_switch_restores_the_previous_model() {
 fn advanced_profile_uses_the_sdk_loader() {
     println!("parameters=none");
     let fake = Fixture::new("advanced");
-    fake.set("ls", &json!([{"modelKey": "qwen3.8-27b@local", "path": QWEN_PATH}]).to_string());
-    let output = fake.run(&["qwen3.8-27b"]);
+    fake.set("ls", &json!([{"modelKey": "qwen4-35b-a3b@local", "path": QWEN_PATH}]).to_string());
+    let output = fake.run(&["qwen4-35b-a3b"]);
     assert!(output.status.success());
-    assert_eq!(output.stdout, b"qwen3.8-27b\n");
-    assert_eq!(fake.loads(), ["sdk loader.mjs --model qwen3.8-27b@local --identifier qwen3.8-27b --context-length 98304 --gpu max --parallel 1 --ttl 0 --k-cache q8_0 --v-cache q8_0 --context-checkpoints 4 --eval-batch-size 2048 --physical-batch-size 512 --flash-attention --offload-kv-cache --mtp"]);
-    assert_eq!(fs::read_to_string(fake.dir.join("state/selected")).unwrap(), "qwen3.8-27b\n");
+    assert_eq!(output.stdout, b"qwen4-35b-a3b\n");
+    assert_eq!(fake.loads(), ["sdk loader.mjs --model qwen4-35b-a3b@local --identifier qwen4-35b-a3b --context-length 131072 --gpu max --parallel 1 --ttl 0 --k-cache q8_0 --v-cache q8_0 --context-checkpoints 4 --eval-batch-size 2048 --physical-batch-size 512 --flash-attention --offload-kv-cache --mtp --no-gpu-strict-vram-cap --no-keep-model-in-memory"]);
+    assert_eq!(fs::read_to_string(fake.dir.join("state/selected")).unwrap(), "qwen4-35b-a3b\n");
     println!("()");
 }
 
@@ -175,14 +175,14 @@ fn advanced_profile_uses_the_sdk_loader() {
 fn only_the_exact_loaded_artifact_is_reused() {
     println!("parameters=none");
     for (key, path, expected) in [
-        ("qwen3.8-27b@q3_k_xl", QWEN_PATH, 0),
-        ("qwen3.8-27b@q2_k_xl", "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q2_K_XL.gguf", 1),
+        ("qwen4-35b-a3b-uncensored-heretic-v3", QWEN_PATH, 0),
+        ("qwen4-35b-a3b@q2_k_xl", "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-Q2_K_XL-00001-of-00002.gguf", 1),
     ] {
         let fake = Fixture::new(&format!("artifact-{expected}"));
-        fake.set("ps", &json!([{"identifier": "qwen3.8-27b", "modelKey": key, "path": path}]).to_string());
-        assert!(fake.run(&["qwen3.8-27b"]).status.success(), "{key}");
+        fake.set("ps", &json!([{"identifier": "qwen4-35b-a3b", "modelKey": key, "path": path}]).to_string());
+        assert!(fake.run(&["qwen4-35b-a3b"]).status.success(), "{key}");
         assert_eq!(fake.loads().len(), expected, "{key}");
-        assert_eq!(fake.calls().contains(&"unload qwen3.8-27b".to_string()), expected == 1, "{key}");
+        assert_eq!(fake.calls().contains(&"unload qwen4-35b-a3b".to_string()), expected == 1, "{key}");
     }
     println!("()");
 }
@@ -203,7 +203,7 @@ fn keep_on_models_are_not_unloaded() {
     fake.set("catalog.json", &catalog.to_string());
     assert!(fake.run(&["alternate"]).status.success());
     let calls = fake.calls();
-    assert!(calls.contains(&"unload qwen3.8-27b".to_string()), "{calls:?}");
+    assert!(calls.contains(&"unload qwen4-35b-a3b".to_string()), "{calls:?}");
     assert!(!calls.contains(&"unload vibethinker-1.5b".to_string()), "{calls:?}");
     println!("()");
 }
@@ -247,7 +247,7 @@ fn default_sdk_loader_is_an_absolute_path() {
     let loader = bin.join("lmstudio-sdk-loader.mjs");
     fs::write(&loader, "").unwrap();
     let output = Command::new(command)
-        .arg("qwen3.8-27b").arg("--catalog").arg(fake.dir.join("catalog.json"))
+        .arg("qwen4-35b-a3b").arg("--catalog").arg(fake.dir.join("catalog.json"))
         .env("HOME", fake.dir.join("home")).env("LMS_CLI", fake.dir.join("lms"))
         .env("NODE_BIN", fake.dir.join("node")).env("FAKE", &fake.dir)
         .env_remove("LMLA_SDK_LOADER").current_dir("/").output().unwrap();
@@ -266,7 +266,7 @@ fn malformed_lms_json_uses_the_configured_key() {
     let fake = Fixture::new("bad-json");
     fake.set("ps", "not-json");
     fake.set("ls", "not-json");
-    assert!(fake.run(&["qwen3.8-27b"]).status.success());
-    assert!(fake.loads()[0].contains("--model qwen3.8-27b@q3_k_xl "));
+    assert!(fake.run(&["qwen4-35b-a3b"]).status.success());
+    assert!(fake.loads()[0].contains("--model qwen4-35b-a3b-uncensored-heretic-v3 "));
     println!("()");
 }

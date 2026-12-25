@@ -8,7 +8,7 @@ use crate::registry::{find_profile, load_registry, main_env_var, slugify_id, swi
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-const QWEN: &str = "qwen3.8-27b";
+const QWEN: &str = "qwen4-35b-a3b";
 const VIBE: &str = "vibethinker";
 
 /// Load the shipped catalog.
@@ -109,17 +109,22 @@ fn shipped_catalog_values() {
     assert_eq!(registry["profiles"].as_array().unwrap().len(), 2);
     let qwen = find_profile(&registry, QWEN).unwrap();
     for (field, expected) in [
-        ("command", json!(QWEN)), ("size_bytes", json!(13146393504_i64)), ("load_key", json!("qwen3.8-27b@q3_k_xl")),
-        ("context_length", json!(98304)), ("parallel", json!(1)), ("gpu", json!("max")), ("ttl", json!(0)),
+        ("command", json!(QWEN)), ("size_bytes", json!(16613949728_i64)), ("load_key", json!("qwen4-35b-a3b-uncensored-heretic-v3")),
+        ("context_length", json!(131072)), ("parallel", json!(1)), ("gpu", json!("max")), ("ttl", json!(0)),
         ("k_cache_quantization_type", json!("q8_0")), ("v_cache_quantization_type", json!("q8_0")),
         ("context_checkpoints", json!(4)), ("eval_batch_size", json!(2048)), ("physical_batch_size", json!(512)),
         ("flash_attention", json!(true)), ("offload_kv_cache_to_gpu", json!(true)), ("speculative_draft_mtp", json!(true)),
+        ("gpu_strict_vram_cap", json!(false)), ("keep_model_in_memory", json!(false)),
         ("default_main", json!(true)), ("default_install", json!(false)), ("default_startup", json!(false)), ("boot_preload", json!(false)),
-        ("sha256", json!("8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e")),
+        ("sha256", json!("4cceb1c7df15d71fb6246a1f0330aad2e2bb323bdae1d5989252f045db42c116")),
     ] {
         assert_eq!(qwen[field], expected, "{field}");
     }
-    assert!(qwen["model_path"].as_str().unwrap().ends_with("Qwen3.8-27B-UD-Q3_K_XL.gguf"));
+    assert!(qwen["model_path"].as_str().unwrap().ends_with("Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf"));
+    let extra = qwen["extra_files"].as_array().unwrap();
+    assert_eq!(extra.len(), 1);
+    assert!(extra[0]["model_path"].as_str().unwrap().ends_with("Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00002-of-00002.gguf"));
+    assert_eq!(extra[0]["sha256"], json!("419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"));
     let vibe = find_profile(&registry, "vibethinker-1.5b").unwrap();
     assert_eq!(vibe["id"], VIBE);
     assert!(["default_install", "default_keep_on", "default_startup"].iter().all(|field| vibe[*field] == false));
@@ -142,10 +147,10 @@ fn active_main_precedence() {
     for (pairs, expected) in [
         (vec![], QWEN),
         (vec![("LMLA_USE_VIBETHINKER", "1")], "vibethinker-1.5b"),
-        (vec![("LMLA_USE_VIBETHINKER", "yes"), ("LMLA_USE_QWEN3_8_27B", "on")], "vibethinker-1.5b"),
+        (vec![("LMLA_USE_VIBETHINKER", "yes"), ("LMLA_USE_QWEN4_35B_A3B", "on")], "vibethinker-1.5b"),
         (vec![("LMLA_USE_VIBETHINKER", "0")], QWEN),
         (vec![("LMLA_MAIN_MODEL", VIBE)], "vibethinker-1.5b"),
-        (vec![("LMLA_MAIN_MODEL", VIBE), ("LMLA_USE_QWEN3_8_27B", "1")], QWEN),
+        (vec![("LMLA_MAIN_MODEL", VIBE), ("LMLA_USE_QWEN4_35B_A3B", "1")], QWEN),
     ] {
         assert_eq!(resolve_active_main(&registry, &both, Some(&env(&pairs))).unwrap()["model_key"], expected, "{pairs:?}");
     }
@@ -184,13 +189,14 @@ fn boot_rows() {
     println!("parameters=none");
     let registry = registry();
     let single = plan(&registry, &[QWEN], &[], QWEN).unwrap();
-    let rows = boot(&registry, &single, &[("LMLA_USE_QWEN3_8_27B", "1")]);
+    let rows = boot(&registry, &single, &[("LMLA_USE_QWEN4_35B_A3B", "1")]);
     assert_eq!(keys(&rows), [QWEN]);
     for (field, expected) in [
-        ("load_key", "qwen3.8-27b@q3_k_xl"), ("context_length", "98304"), ("gpu", "max"), ("ttl", "0"), ("identifier", QWEN),
+        ("load_key", "qwen4-35b-a3b-uncensored-heretic-v3"), ("context_length", "131072"), ("gpu", "max"), ("ttl", "0"), ("identifier", QWEN),
         ("speculative_draft_mtp", "true"), ("k_cache_quantization_type", "q8_0"), ("v_cache_quantization_type", "q8_0"),
         ("context_checkpoints", "4"), ("eval_batch_size", "2048"), ("physical_batch_size", "512"),
         ("flash_attention", "true"), ("offload_kv_cache_to_gpu", "true"),
+        ("gpu_strict_vram_cap", "false"), ("keep_model_in_memory", "false"),
     ] {
         assert_eq!(rows[0][field], expected, "{field}");
     }
@@ -215,7 +221,7 @@ fn boot_groups() {
     }
     registry["profiles"][1]["default_main"] = json!(true);
     let plan = default_plan(&registry).unwrap();
-    let switch = [("LMLA_USE_QWEN3_8_27B", "1")];
+    let switch = [("LMLA_USE_QWEN4_35B_A3B", "1")];
     assert_eq!(keys(&boot(&registry, &plan, &switch)), [QWEN]);
     registry["profiles"][1]["group"] = json!(0);
     assert_eq!(keys(&boot(&registry, &plan, &switch)), ["vibethinker-1.5b", QWEN]);
@@ -231,12 +237,20 @@ fn downloads() {
     let registry = registry();
     assert!(download_specs(&registry, None).unwrap().is_empty());
     assert_eq!(installable_ids(&registry, Some(&ids(&[QWEN]))).unwrap(), [QWEN]);
-    for (id, path) in [(VIBE, "mradermacher/VibeThinker-1.5B-GGUF/VibeThinker-1.5B.Q4_K_M.gguf"), (QWEN, "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q3_K_XL.gguf")] {
+    for (id, paths) in [
+        (VIBE, vec!["mradermacher/VibeThinker-1.5B-GGUF/VibeThinker-1.5B.Q4_K_M.gguf"]),
+        (QWEN, vec![
+            "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+            "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+        ]),
+    ] {
         let rows = download_specs(&registry, Some(&ids(&[id]))).unwrap();
-        assert_eq!(rows.len(), 1);
-        let fields: Vec<&str> = rows[0].split(FIELD_SEPARATOR).collect();
-        assert_eq!((fields.len(), fields[0], fields[2], fields[3]), (5, id, "", path));
-        assert!(fields[1].starts_with("https://") && fields[4].len() == 64);
+        assert_eq!(rows.len(), paths.len());
+        for (row, path) in rows.iter().zip(paths.iter()) {
+            let fields: Vec<&str> = row.split(FIELD_SEPARATOR).collect();
+            assert_eq!((fields.len(), fields[0], fields[2], fields[3]), (5, id, "", *path));
+            assert!(fields[1].starts_with("https://") && fields[4].len() == 64);
+        }
     }
     println!("()");
 }
@@ -247,7 +261,7 @@ fn downloads() {
 #[test]
 fn catalog_upgrades() {
     println!("parameters=none");
-    for (installed_schema, shipped_schema, kept) in [(14, 15, false), (15, 16, true)] {
+    for (installed_schema, shipped_schema, kept) in [(15, 16, false), (16, 17, true)] {
         let mut shipped = registry();
         let mut installed = shipped.clone();
         shipped["schema_version"] = json!(shipped_schema);
@@ -256,7 +270,7 @@ fn catalog_upgrades() {
         let profiles = installed["profiles"].as_array_mut().unwrap();
         let qwen = profiles.iter_mut().find(|profile| profile["id"] == QWEN).unwrap();
         for (field, value) in [
-            ("model_path", json!("unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_XL.gguf")), ("context_length", json!(40960)),
+            ("model_path", json!("OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/old.gguf")), ("context_length", json!(40960)),
             ("switch_env_var", json!("MY_QWEN_SWITCH")), ("default_install", json!(true)), ("default_keep_on", json!(true)),
             ("default_main", json!(true)), ("default_startup", json!(true)), ("group", json!(7)),
         ] {
@@ -266,8 +280,8 @@ fn catalog_upgrades() {
         let upgraded = upgrade_catalog(&installed, &shipped).unwrap();
         assert_eq!(upgraded["schema_version"], shipped_schema);
         let qwen = find_profile(&upgraded, QWEN).unwrap();
-        assert!(qwen["model_path"].as_str().unwrap().ends_with("UD-Q3_K_XL.gguf"));
-        assert_eq!(qwen["context_length"], 98304);
+        assert!(qwen["model_path"].as_str().unwrap().ends_with("GSQ-RCO-IQ3_S-00001-of-00002.gguf"));
+        assert_eq!(qwen["context_length"], 131072);
         assert_eq!((&qwen["switch_env_var"], &qwen["group"]), (&json!("MY_QWEN_SWITCH"), &json!(7)));
         for field in ["default_install", "default_keep_on", "default_startup"] {
             assert_eq!(qwen[field], kept, "{installed_schema} {field}");
@@ -409,7 +423,7 @@ fn menu_toggles() {
     ] {
         let (selection, shown) = menu(&commands);
         assert_eq!((&selection["selected_ids"], &selection["autostart_ids"]), (&selected, &autostart), "{commands:?}");
-        assert!(shown.contains("LMLA_USE_QWEN3_8_27B") && shown.contains("LMLA_USE_VIBETHINKER"));
+        assert!(shown.contains("LMLA_USE_QWEN4_35B_A3B") && shown.contains("LMLA_USE_VIBETHINKER"));
     }
     println!("()");
 }

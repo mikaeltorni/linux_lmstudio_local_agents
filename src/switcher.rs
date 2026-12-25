@@ -274,7 +274,12 @@ fn sdk_loader() -> String {
     path
 }
 
+/// Build the command-line arguments for the LM Studio SDK loader.
+///
+/// Parameters: profile - load settings; load_key - LM Studio model key to load.
+/// Returns: argv vector starting with the Node binary and loader script path.
 fn sdk_args(profile: &Value, load_key: &str) -> Vec<String> {
+    eprintln!("sdk_args: load_key={load_key} identifier={}", identifier(profile));
     let loader = sdk_loader();
     let mut args = vec![
         std::env::var("NODE_BIN").unwrap_or_else(|_| "node".to_string()),
@@ -314,6 +319,13 @@ fn sdk_args(profile: &Value, load_key: &str) -> Vec<String> {
     if profile.get("speculative_draft_mtp").and_then(Value::as_bool).unwrap_or(false) {
         args.push("--mtp".to_string());
     }
+    if !profile.get("gpu_strict_vram_cap").and_then(Value::as_bool).unwrap_or(true) {
+        args.push("--no-gpu-strict-vram-cap".to_string());
+    }
+    if !profile.get("keep_model_in_memory").and_then(Value::as_bool).unwrap_or(true) {
+        args.push("--no-keep-model-in-memory".to_string());
+    }
+    eprintln!("sdk_args: count={}", args.len());
     args
 }
 
