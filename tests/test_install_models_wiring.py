@@ -443,7 +443,31 @@ def test_uninstall_models_keeps_assets_for_core_serving_without_receipts(tmp_pat
     bin_dir = tmp_path / ".local/bin"
     assert (bin_dir / "lmstudio-boot.sh").exists(), "core serve ExecStart deleted"
     assert (bin_dir / "lmstudio-models").exists()
-    assert (bin_dir / "lmla_logging_utils.py").exists()
+    assert (bin_dir / "lmstudio-snippets").exists()
+
+
+def test_uninstall_and_reinstall_remove_retired_and_optional_tools(tmp_path):
+    """Reinstall drops the retired Python files and full removal leaves no helper.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    bin_dir = tmp_path / ".local/bin"
+    config = tmp_path / ".config/lmstudio-local-agents/configs/lmstudio"
+    bin_dir.mkdir(parents=True)
+    config.mkdir(parents=True)
+    retired = (bin_dir / "lmla_logging_utils.py", config / "defaults.py")
+    for path in retired:
+        path.write_text("")
+    proc = _run(tmp_path, "", call="lmla_install_assets")
+    assert proc.returncode == 0, proc.stderr
+    assert not [path for path in retired if path.exists()]
+    assert (bin_dir / "lmstudio-snippets").exists()
+    proc = _run(tmp_path, "", call="uninstall_models")
+    assert proc.returncode == 0, proc.stderr
+    assert not list(bin_dir.glob("lmstudio-*"))
+    print(None)
 
 
 def test_custom_model_env_without_sha256_is_refused(tmp_path):

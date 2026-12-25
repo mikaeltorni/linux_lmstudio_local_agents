@@ -1,6 +1,6 @@
 //! Model registry resolution for LM Studio local agents.
 //!
-//! The functions here match `scripts/lmstudio_models.py`. Filesystem and `lms`
+//! Filesystem and `lms`
 //! work stay in the installer and the model selector.
 //!
 //! This facade declares the focused sibling modules and re-exports the public
@@ -21,6 +21,9 @@ pub(crate) use custom::{custom_profile_from_source, normalize_custom_profile};
 pub(crate) use plan::autostarts_by_default;
 
 #[cfg(test)]
+mod catalog_tests;
+
+#[cfg(test)]
 mod tests {
     use crate::plan::default_plan;
     use crate::registry::{load_registry, slugify_id, switch_env_var_for};
@@ -28,7 +31,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn slug_and_switch_variable_follow_the_python_rules() {
+    fn slug_and_switch_variable_are_derived_from_the_name() {
         assert_eq!(slugify_id(" Hello World "), "hello-world");
         assert_eq!(switch_env_var_for("hello-world"), "LMLA_USE_HELLO_WORLD");
     }

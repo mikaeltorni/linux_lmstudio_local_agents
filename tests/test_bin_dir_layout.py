@@ -97,10 +97,9 @@ def test_boot_script_uses_sdk_loader_for_advanced_profiles():
     assert 'lmstudio-snippets" resolve-load-key' in source
 
 
-def test_python_logging_helper_is_installed_with_selector():
-    """The installed selector has its centralized logging dependency beside it."""
+def test_model_tools_are_installed_with_the_sdk_loader():
+    """The switch command and SDK loader are installed side by side."""
     source = (ROOT / "lib" / "lm_studio.sh").read_text(encoding="utf-8")
-    assert 'install -D -m 0644 "$LMLA_DIR/scripts/lmla_logging_utils.py" "$bin_dir/lmla_logging_utils.py"' in source
     assert 'install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-model" "$bin_dir/lmstudio-model"' in source
     assert 'install -D -m 0755 "$LMLA_DIR/scripts/lmstudio_sdk_loader.mjs" "$bin_dir/lmstudio-sdk-loader.mjs"' in source
     assert 'upgrade-catalog --catalog "$catalog_dst" --shipped-catalog "$LMLA_CONFIG_DIR/model-profiles.json"' in source

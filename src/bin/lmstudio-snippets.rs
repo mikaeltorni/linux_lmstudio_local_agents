@@ -1,4 +1,4 @@
-//! Catalog snippets the installer and boot script used to inline in Python.
+//! Catalog snippets the installer and boot script.
 
 use serde_json::Value;
 use std::env;

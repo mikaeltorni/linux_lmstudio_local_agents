@@ -211,13 +211,13 @@ pub(crate) fn string_list(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Render a JSON value the way the Python `str()` renders download fields.
+/// Render a scalar download field; missing and null values become an empty field or `None`.
 ///
 /// # Arguments
 /// * `value` - the JSON value to render.
 ///
 /// # Returns
-/// The Python-style scalar rendering.
+/// The rendered field.
 pub(crate) fn py_download_value(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),

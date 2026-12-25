@@ -16,7 +16,7 @@ Developer notes for [Linux LM Studio Local Agents](../README.md). See also the [
 | `src/menu.rs`, `src/bin/lmstudio-install-menu.rs` | Model menu |
 | `src/bin/lmstudio-snippets.rs` | Installer helper |
 | `scripts/lmstudio_sdk_loader.mjs` | Loads models through the LM Studio SDK |
-| `scripts/lmstudio_models.py`, `scripts/lmstudio_custom_profiles.py`, `scripts/lmstudio_model_selector.py`, `scripts/lmstudio_install_menu.py` | Python versions kept as a tested reference for the Rust tools |
+| `src/catalog_tests.rs`, `tests/*.rs` | Catalog rules and command tests |
 
 `lmstudio-snippets` accepts `selection-from-ids`, `additive-selection`, `switch-commands`, `stale-commands` and `resolve-load-key`. `lmstudio-install-menu --catalog PATH` reads a catalog and writes the selection as JSON.
 

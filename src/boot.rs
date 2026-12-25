@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::env;
 
 /// Boot-load spec fields, in wire order.
-const BOOT_FIELDS: &[&str] = &[
+pub(crate) const BOOT_FIELDS: &[&str] = &[
     "model_key",
     "load_key",
     "model_path",
@@ -39,7 +39,7 @@ const DOWNLOAD_FIELDS: &[&str] = &[
 ];
 
 /// Non-whitespace field separator so Bash preserves empty fields.
-const FIELD_SEPARATOR: char = '\u{1f}';
+pub(crate) const FIELD_SEPARATOR: char = '\u{1f}';
 
 /// Render a JSON scalar for the boot wire format.
 ///
