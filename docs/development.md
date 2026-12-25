@@ -15,10 +15,12 @@ Developer notes for [Linux LM Studio Local Agents](../README.md). See also the [
 | `src/main.rs` | Catalog program, installed as `lmstudio-models` |
 | `src/menu.rs`, `src/bin/lmstudio-install-menu.rs` | Model menu |
 | `src/bin/lmstudio-snippets.rs` | Installer helper |
+| `src/boot_server.rs`, `src/bin/lmstudio-boot.rs` | Starts the server and loads models at login; `configs/lmstudio/lmstudio-boot.sh` only reads the settings files first |
+| `src/download.rs`, `src/bin/lmstudio-download-models.rs` | Model downloads for the installer and the login service |
 | `scripts/lmstudio_sdk_loader.mjs` | Loads models through the LM Studio SDK |
-| `scripts/lmstudio_models.py`, `scripts/lmstudio_custom_profiles.py`, `scripts/lmstudio_model_selector.py`, `scripts/lmstudio_install_menu.py` | Python versions kept as a tested reference for the Rust tools |
+| `src/catalog_tests.rs`, `tests/*.rs` | Catalog rules and command tests |
 
-`lmstudio-snippets` accepts `selection-from-ids`, `additive-selection`, `switch-commands`, `stale-commands` and `resolve-load-key`. `lmstudio-install-menu --catalog PATH` reads a catalog and writes the selection as JSON.
+`lmstudio-snippets` accepts `selection-from-ids`, `additive-selection`, `switch-commands` and `stale-commands`. `lmstudio-install-menu --catalog PATH` reads a catalog and writes the selection as JSON.
 
 ## Model catalog fields
 

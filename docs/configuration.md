@@ -57,7 +57,7 @@ Variables for adding your own model are in the [custom model section](models.md#
 | --- | --- | --- |
 | `LMLA_CATALOG` | installed catalog | Catalog for the downloader |
 | `LMLA_MODEL_CATALOG` | installed catalog | Catalog for the boot script |
-| `LMLA_MODELS_CLI`, `LMLA_MODELS_PY` | `~/.local/bin/lmstudio-models` | Catalog program |
+| `LMLA_MODELS_CLI` | `~/.local/bin/lmstudio-models` | Catalog program |
 | `LMLA_SDK_LOADER` | `~/.local/bin/lmstudio-sdk-loader.mjs` | Script that loads models through the SDK |
 | `LMLA_SDK_PATH` | found automatically | LM Studio SDK file |
 | `LMS_CLI` | `~/.lmstudio/bin/lms` | `lms` program for `lmstudio-model` |
@@ -76,7 +76,7 @@ If a variable is already set in your shell files, `/etc/environment`, the user s
 | `~/.config/systemd/user/lmstudio-serve.service` | Server service |
 | `~/.config/systemd/user/lmstudio-model-download.service` | Download service |
 | `~/.local/share/environment.d/90-lmstudio.conf` | `LMLA_MAIN_MODEL` for login sessions |
-| `~/.local/bin/` | `lmstudio-model`, `lmstudio-models`, `lmstudio-boot.sh`, `lmstudio-sdk-loader.mjs` and model commands |
+| `~/.local/bin/` | `lmstudio-model`, `lmstudio-models`, `lmstudio-boot.sh`, `lmstudio-boot`, `lmstudio-sdk-loader.mjs` and model commands |
 
 ## Installer commands
 

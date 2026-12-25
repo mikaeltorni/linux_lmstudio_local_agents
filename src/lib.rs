@@ -1,24 +1,27 @@
 //! Model registry resolution for LM Studio local agents.
 //!
-//! The functions here match `scripts/lmstudio_models.py`. Filesystem and `lms`
-//! work stay in the installer and the model selector.
-//!
 //! This facade declares the focused sibling modules and re-exports the public
 //! entry point; the implementation lives in `cli`, `registry`, `plan`, `boot`,
-//! `custom`, `menu`, and `switcher`.
+//! `boot_server`, `download`, `custom`, `menu`, and `switcher`.
 
 mod boot;
+mod boot_server;
 mod cli;
 mod custom;
+pub mod download;
 pub mod menu;
 mod plan;
 mod registry;
 pub mod switcher;
 
+pub use boot_server::{boot, Boot};
 pub use cli::run;
 
 pub(crate) use custom::{custom_profile_from_source, normalize_custom_profile};
 pub(crate) use plan::autostarts_by_default;
+
+#[cfg(test)]
+mod catalog_tests;
 
 #[cfg(test)]
 mod tests {
@@ -28,7 +31,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn slug_and_switch_variable_follow_the_python_rules() {
+    fn slug_and_switch_variable_are_derived_from_the_name() {
         assert_eq!(slugify_id(" Hello World "), "hello-world");
         assert_eq!(switch_env_var_for("hello-world"), "LMLA_USE_HELLO_WORLD");
     }

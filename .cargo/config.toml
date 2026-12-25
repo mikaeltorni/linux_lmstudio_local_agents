@@ -1,0 +1,4 @@
+# Tests write fake commands and run them. In parallel, another test's child process can
+# hold such a file open for writing, and Linux then refuses to run it ("Text file busy").
+[env]
+RUST_TEST_THREADS = "1"

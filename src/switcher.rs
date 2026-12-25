@@ -9,10 +9,10 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-struct Outcome {
-    code: i32,
-    stdout: String,
-    stderr: String,
+pub(crate) struct Outcome {
+    pub(crate) code: i32,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
 /// Resolve a profile, ask `lms` to load it, and return the model key.
@@ -61,11 +61,22 @@ fn selected_profile(profiles: &[Value], requested: Option<&str>, state_file: &Pa
     }).cloned().ok_or_else(|| format!("Unknown LM Studio model profile: {selected}"))
 }
 
+/// Load the selected profile and free the slot used by the other switchable models.
+///
+/// When the load fails, the model that was active before the switch is loaded again.
+///
+/// Parameters: profile - the requested profile; profiles - every catalog profile; lms - LM Studio CLI.
+///
+/// Returns: `Ok(())` when the profile is active, or the load failure.
 fn switch_model(profile: &Value, profiles: &[Value], lms: &Path) -> Result<(), String> {
+    eprintln!("switch_model: profile={} profiles={} lms={}", identifier(profile), profiles.len(), lms.display());
     let _ = run_lms(lms, &["server", "start"]);
     let loaded = run_lms(lms, &["ps", "--json"]);
     let loaded_items = parse_list(&loaded.stdout);
     let candidates: Vec<&Value> = profiles.iter().filter(|item| !item.get("default_keep_on").and_then(Value::as_bool).unwrap_or(false)).collect();
+    let previous = candidates.iter().find(|candidate| {
+        loaded.code == 0 && loaded_items.iter().any(|item| loaded_matches(item, candidate))
+    });
     for candidate in &candidates {
         if text(candidate, "id") == text(profile, "id") {
             continue;
@@ -79,22 +90,41 @@ fn switch_model(profile: &Value, profiles: &[Value], lms: &Path) -> Result<(), S
         }
     }
     if loaded.code == 0 && loaded_items.iter().any(|item| loaded_matches(item, profile)) {
+        eprintln!("switch_model: already active");
         return Ok(());
     }
     let result = load_model(profile, lms);
     if result.code != 0 {
         let message = if result.stderr.is_empty() { result.stdout } else { result.stderr };
         if !message.is_empty() {
-            eprint!("{message}");
+            eprintln!("{}", message.trim_end());
         }
-        return Err(format!("Failed to load LM Studio model: {}", identifier(profile)));
+        if let Some(previous) = previous.filter(|item| text(item, "id") != text(profile, "id")) {
+            restore_previous(previous, lms);
+        }
+        let failure = format!("Failed to load LM Studio model: {}", identifier(profile));
+        eprintln!("switch_model: failed");
+        return Err(failure);
     }
+    eprintln!("switch_model: loaded");
     Ok(())
 }
 
+/// Load the previously active model again after a failed switch.
+///
+/// Parameters: previous - the profile that was active; lms - LM Studio CLI.
+///
+/// Returns: nothing; a failed restore is reported on stderr.
+fn restore_previous(previous: &Value, lms: &Path) {
+    eprintln!("restore_previous: previous={} lms={}", identifier(previous), lms.display());
+    let restored = load_model(previous, lms);
+    if restored.code != 0 {
+        eprintln!("Failed to restore previous model: {}", identifier(previous));
+    }
+    eprintln!("restore_previous: code={}", restored.code);
+}
+
 fn load_model(profile: &Value, lms: &Path) -> Outcome {
-    let load_key = resolve_load_key(profile, lms);
-    let target = identifier(profile);
     let ps = run_lms(lms, &["ps", "--json"]);
     if ps.code == 0 {
         if let Ok(items) = serde_json::from_str::<Vec<Value>>(&ps.stdout) {
@@ -103,6 +133,17 @@ fn load_model(profile: &Value, lms: &Path) -> Outcome {
             }
         }
     }
+    reload_model(profile, &resolve_load_key(profile, lms), lms)
+}
+
+/// Unload a model, wait until it is gone, then load it with its catalog settings.
+///
+/// Parameters: profile - load settings; load_key - key LM Studio lists; lms - LM Studio CLI.
+///
+/// Returns: the load command's result.
+pub(crate) fn reload_model(profile: &Value, load_key: &str, lms: &Path) -> Outcome {
+    eprintln!("reload_model: load_key={load_key}");
+    let target = identifier(profile);
     for unload_key in [target.clone(), text(profile, "model_key")] {
         let unload = run_lms(lms, &["unload", &unload_key]);
         if unload.code == 0 {
@@ -123,7 +164,7 @@ fn load_model(profile: &Value, lms: &Path) -> Outcome {
         }
     }
     if uses_advanced(profile) {
-        let args = sdk_args(profile, &load_key);
+        let args = sdk_args(profile, load_key);
         let owned: Vec<&str> = args.iter().map(String::as_str).collect();
         return run_command(&owned);
     }
@@ -145,26 +186,42 @@ fn load_model(profile: &Value, lms: &Path) -> Outcome {
     if profile.get("speculative_draft_mtp").and_then(Value::as_bool).unwrap_or(false) {
         args.push("--speculative-draft-mtp".to_string());
     }
-    args.push(load_key);
+    args.push(load_key.to_string());
     args.push("-y".to_string());
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     run_lms(lms, &borrowed)
 }
 
 fn resolve_load_key(profile: &Value, lms: &Path) -> String {
-    let configured = if optional(profile, "load_key").is_empty() { text(profile, "model_key") } else { optional(profile, "load_key") };
+    find_load_key(profile, lms).unwrap_or_else(|| configured_load_key(profile))
+}
+
+/// Read the load key named by a profile.
+///
+/// Parameters: profile - load settings.
+///
+/// Returns: `load_key`, or `model_key` when it is empty.
+fn configured_load_key(profile: &Value) -> String {
+    let key = optional(profile, "load_key");
+    let key = if key.is_empty() { text(profile, "model_key") } else { key };
+    eprintln!("configured_load_key: {key}");
+    key
+}
+
+/// Find a downloaded model by its configured key, then by its file.
+///
+/// Parameters: profile - load settings; lms - LM Studio CLI.
+///
+/// Returns: the key LM Studio lists, or `None` when the model is not downloaded.
+pub(crate) fn find_load_key(profile: &Value, lms: &Path) -> Option<String> {
+    let configured = configured_load_key(profile);
     let listed = run_lms(lms, &["ls", "--json"]);
-    if listed.code == 0 {
-        if let Ok(items) = serde_json::from_str::<Vec<Value>>(&listed.stdout) {
-            if let Some(item) = items.iter().find(|item| item.get("modelKey").and_then(Value::as_str) == Some(configured.as_str())) {
-                return item.get("modelKey").and_then(Value::as_str).unwrap_or(&configured).to_string();
-            }
-            if let Some(item) = items.iter().find(|item| model_matches(item, profile)) {
-                return item.get("modelKey").and_then(Value::as_str).unwrap_or(&configured).to_string();
-            }
-        }
-    }
-    configured
+    let items = if listed.code == 0 { parse_list(&listed.stdout) } else { Vec::new() };
+    let key = |item: &Value| item.get("modelKey").and_then(Value::as_str).map(str::to_string);
+    let found = items.iter().filter_map(key).find(|name| *name == configured)
+        .or_else(|| items.iter().find(|item| model_matches(item, profile)).and_then(key));
+    eprintln!("find_load_key: {found:?}");
+    found
 }
 
 fn model_matches(item: &Value, profile: &Value) -> bool {
@@ -203,8 +260,22 @@ fn uses_advanced(profile: &Value) -> bool {
         .any(|field| !optional(profile, field).is_empty())
 }
 
+/// Locate the SDK helper: `LMLA_SDK_LOADER`, or the copy in the user's command folder.
+///
+/// Parameters: none.
+///
+/// Returns: the helper path.
+fn sdk_loader() -> String {
+    eprintln!("sdk_loader: parameters=none");
+    let path = std::env::var("LMLA_SDK_LOADER").ok().filter(|path| !path.is_empty()).unwrap_or_else(|| {
+        format!("{}/.local/bin/lmstudio-sdk-loader.mjs", std::env::var("HOME").unwrap_or_default())
+    });
+    eprintln!("sdk_loader: {path}");
+    path
+}
+
 fn sdk_args(profile: &Value, load_key: &str) -> Vec<String> {
-    let loader = std::env::var("LMLA_SDK_LOADER").unwrap_or_else(|_| "lmstudio-sdk-loader.mjs".to_string());
+    let loader = sdk_loader();
     let mut args = vec![
         std::env::var("NODE_BIN").unwrap_or_else(|_| "node".to_string()),
         loader,
@@ -246,7 +317,7 @@ fn sdk_args(profile: &Value, load_key: &str) -> Vec<String> {
     args
 }
 
-fn run_lms(lms: &Path, args: &[&str]) -> Outcome {
+pub(crate) fn run_lms(lms: &Path, args: &[&str]) -> Outcome {
     let mut command = vec![lms.to_string_lossy().to_string()];
     command.extend(args.iter().map(|arg| (*arg).to_string()));
     let borrowed: Vec<&str> = command.iter().map(String::as_str).collect();

@@ -95,7 +95,7 @@ lmla_env_notices() {
     LMLA_ADD_MODELS LMLA_ADD_CUSTOM_MODEL LMLA_CUSTOM_MODEL_NAME LMLA_CUSTOM_MODEL_KEY \
     LMLA_CUSTOM_MODEL_URL LMLA_CUSTOM_MODEL_SHA256 LMLA_CUSTOM_MODEL_SOURCE \
     LMLA_CUSTOM_MODEL_ROLE LMLA_CUSTOM_MODEL_SWITCH_ENV_VAR LMLA_SDK_LOADER \
-    LMLA_SDK_PATH LMLA_MODELS_CLI LMLA_MODELS_PY LMLA_CATALOG \
+    LMLA_SDK_PATH LMLA_MODELS_CLI LMLA_CATALOG \
     LMLA_MODEL_SELECTION_JSON LMLA_INTERACTIVE; do
     lmla_env_var_notice "$var"
   done
@@ -451,7 +451,7 @@ install_lmstudio_daemon() (
   printf '0\n' >&2
 )
 
-# lmla_install_assets — copy the defaults, boot script, and the Python tools to
+# lmla_install_assets — copy the defaults, boot script, and the model tools to
 # the target user's config + ~/.local/bin (idempotent). The model registry is
 # installed only when none exists yet, so a catalog customized by the models
 # component (per-model install/autostart + user-added models) survives a re-run
@@ -463,10 +463,9 @@ lmla_install_assets() {
   catalog_dst="$(lmla_target_catalog)"
   lmla_build_models_cli || return 1
   run_as_target mkdir -p "$config_dir" "$bin_dir"
-  local asset
-  for asset in defaults.sh defaults.py; do
-    run_as_target install -D -m 0644 "$LMLA_CONFIG_DIR/$asset" "$config_dir/$asset"
-  done
+  run_as_target install -D -m 0644 "$LMLA_CONFIG_DIR/defaults.sh" "$config_dir/defaults.sh"
+  # Earlier releases installed these Python files; nothing reads them any more.
+  run_as_target rm -f "$config_dir/defaults.py" "$bin_dir/lmla_logging_utils.py"
   if [ -f "$catalog_dst" ]; then
     local upgraded_catalog
     upgraded_catalog="$(mktemp)"
@@ -479,13 +478,13 @@ lmla_install_assets() {
   else
     run_as_target install -D -m 0644 "$LMLA_CONFIG_DIR/model-profiles.json" "$catalog_dst"
   fi
-  run_as_target install -D -m 0644 "$LMLA_DIR/scripts/lmla_logging_utils.py" "$bin_dir/lmla_logging_utils.py"
   run_as_target install -D -m 0755 "$(lmla_models_cli)" "$bin_dir/lmstudio-models"
   run_as_target install -D -m 0755 "$(lmla_snippets)" "$bin_dir/lmstudio-snippets"
   run_as_target install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-model" "$bin_dir/lmstudio-model"
   run_as_target install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-install-menu" "$bin_dir/lmstudio-install-menu"
   run_as_target install -D -m 0755 "$LMLA_DIR/scripts/lmstudio_sdk_loader.mjs" "$bin_dir/lmstudio-sdk-loader.mjs"
   run_as_target install -D -m 0755 "$LMLA_CONFIG_DIR/lmstudio-boot.sh" "$bin_dir/lmstudio-boot.sh"
+  run_as_target install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-boot" "$bin_dir/lmstudio-boot"
 }
 
 # configure_serving — component entry: serve.env, boot script, user service.
@@ -594,19 +593,8 @@ detect_models() {
   fi
   listing="$(run_as_target timeout 15 "$cli" ls --json 2>/dev/null)" || status=$?
   if ((status == 0)); then
-    python3 -c '
-import json
-import sys
-
-items = json.load(sys.stdin)
-installed = isinstance(items, list) and any(
-    isinstance(item, dict)
-    and isinstance(item.get("modelKey"), str)
-    and item["modelKey"].strip()
-    for item in items
-)
-sys.exit(0 if installed else 1)
-' <<<"$listing" 2>/dev/null || status=$?
+    [[ "$listing" =~ ^[[:space:]]*\[ ]] &&
+      grep -Eq '"modelKey"[[:space:]]*:[[:space:]]*"[^"]*[^"[:space:]]' <<<"$listing" || status=$?
   fi
   printf '%s\n' "$status" >&2
   return "$status"
@@ -696,6 +684,8 @@ uninstall_models() {
 
   msg "Removing LM Studio model registry and helper commands (weights left in ~/.lmstudio)"
 
+  lmla_remove_model_download_service
+
   # Remove the helper scripts that enable lms ls functionality, but only when no
   # other installed component still runs them (serve's ExecStart is the boot
   # script, which in turn calls lmstudio-models).
@@ -704,8 +694,9 @@ uninstall_models() {
   else
     run_as_target rm -f \
       "$bin_dir/lmstudio-models" "$bin_dir/lmstudio-model" \
-      "$bin_dir/lmstudio-boot.sh" "$bin_dir/lmla_logging_utils.py" \
-      "$bin_dir/lmstudio-sdk-loader.mjs"
+      "$bin_dir/lmstudio-boot.sh" "$bin_dir/lmstudio-boot" "$bin_dir/lmla_logging_utils.py" \
+      "$bin_dir/lmstudio-sdk-loader.mjs" \
+      "$bin_dir/lmstudio-snippets" "$bin_dir/lmstudio-install-menu"
   fi
 
   # Clear model registry so queries return empty

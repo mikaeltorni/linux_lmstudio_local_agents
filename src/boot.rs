@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::env;
 
 /// Boot-load spec fields, in wire order.
-const BOOT_FIELDS: &[&str] = &[
+pub(crate) const BOOT_FIELDS: &[&str] = &[
     "model_key",
     "load_key",
     "model_path",
@@ -39,7 +39,7 @@ const DOWNLOAD_FIELDS: &[&str] = &[
 ];
 
 /// Non-whitespace field separator so Bash preserves empty fields.
-const FIELD_SEPARATOR: char = '\u{1f}';
+pub(crate) const FIELD_SEPARATOR: char = '\u{1f}';
 
 /// Render a JSON scalar for the boot wire format.
 ///
@@ -60,14 +60,43 @@ fn boot_scalar(value: &Value) -> String {
 
 /// Build the boot-load spec lines for the models active at boot.
 ///
-/// # Arguments
-/// * `registry` - the parsed registry.
-/// * `plan` - a resolved plan.
-/// * `env_map` - environment mapping; reads `std::env` when `None`.
+/// Parameters: registry - parsed catalog; plan - resolved plan; env_map - environment, or `None` for the real one.
 ///
-/// # Returns
-/// One unit-separated spec line per active model, or an error message.
+/// Returns: one unit-separated line per active model, or an error message.
 pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Option<&serde_json::Map<String, Value>>) -> Result<Vec<String>, String> {
+    eprintln!("boot_load_specs: main={}", plan.main_id);
+    let lines: Vec<String> = boot_models(registry, plan, env_map)?
+        .iter()
+        .map(|spec| BOOT_FIELDS.iter().map(|field| boot_scalar(&spec[field])).collect::<Vec<_>>().join(&FIELD_SEPARATOR.to_string()))
+        .collect();
+    eprintln!("boot_load_specs: count={}", lines.len());
+    Ok(lines)
+}
+
+/// Put the named main model in place of the switchable model that starts at login.
+///
+/// Nothing changes when no switchable model starts, so a user who turned startup off keeps it off.
+///
+/// Parameters: active - startup models, changed in place; main - the named profile.
+///
+/// Returns: nothing.
+fn replace_startup_model(active: &mut Vec<Value>, main: Value) {
+    eprintln!("replace_startup_model: count={} main={}", active.len(), main["id"]);
+    let keep_on = |profile: &Value| json_bool(profile.get("default_keep_on"));
+    if !keep_on(&main) && active.iter().any(|profile| !keep_on(profile)) {
+        active.retain(keep_on);
+        active.push(main);
+    }
+    eprintln!("replace_startup_model: ()");
+}
+
+/// Resolve the models active at boot with their complete load settings.
+///
+/// Parameters: registry - parsed catalog; plan - resolved plan; env_map - environment, or `None` for the real one.
+///
+/// Returns: one object with every `BOOT_FIELDS` key per active model, or an error message.
+pub(crate) fn boot_models(registry: &Value, plan: &ModelPlan, env_map: Option<&serde_json::Map<String, Value>>) -> Result<Vec<Value>, String> {
+    eprintln!("boot_models: main={}", plan.main_id);
     if plan.install_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -87,6 +116,15 @@ pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Optio
         })
         .collect();
     let mut active: Vec<Value> = installed.iter().filter(|profile| autostarts_by_default(profile)).cloned().collect();
+    let switched = installed.iter().any(|profile| {
+        let name = plan.switch_env_vars.get(profile["id"].as_str().unwrap_or("")).and_then(Value::as_str).unwrap_or("");
+        !name.is_empty() && is_truthy(lookup(name).as_deref())
+    });
+    let named = lookup(&plan.main_env_var).filter(|name| !switched && !name.trim().is_empty());
+    let main = named.and_then(|name| find_profile(registry, name.trim()).cloned());
+    if let Some(main) = main.filter(|main| installed.contains(main)) {
+        replace_startup_model(&mut active, main);
+    }
     for selected in &installed {
         let pid = selected.get("id").and_then(Value::as_str).unwrap_or("");
         let var = plan.switch_env_vars.get(pid).and_then(Value::as_str).unwrap_or("");
@@ -101,7 +139,7 @@ pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Optio
             active.push(selected.clone());
         }
     }
-    let mut lines = Vec::new();
+    let mut models = Vec::new();
     let mut seen = HashSet::new();
     for profile in active {
         let pid = profile.get("id").and_then(Value::as_str).unwrap_or("").to_string();
@@ -129,14 +167,10 @@ pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Optio
             "flash_attention": profile.get("flash_attention").and_then(Value::as_bool).unwrap_or(true),
             "offload_kv_cache_to_gpu": profile.get("offload_kv_cache_to_gpu").and_then(Value::as_bool).unwrap_or(true),
         });
-        let line = BOOT_FIELDS
-            .iter()
-            .map(|field| boot_scalar(&spec[field]))
-            .collect::<Vec<_>>()
-            .join(&FIELD_SEPARATOR.to_string());
-        lines.push(line);
+        models.push(spec);
     }
-    Ok(lines)
+    eprintln!("boot_models: count={}", models.len());
+    Ok(models)
 }
 
 /// Parse a comma/space separated id list.
