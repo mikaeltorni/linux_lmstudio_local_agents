@@ -11,7 +11,7 @@ For a quick change, edit `~/.config/lm-studio/serve.env` and run `systemctl --us
 | Setting in `defaults.sh` | Default | What it does |
 | --- | --- | --- |
 | `LMLA_CUDA_VISIBLE_DEVICES` | empty | NVIDIA cards the server may use, such as `0`; empty means all |
-| `LMLA_LLM_RUNTIME_ALIAS` | `llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1` | LM Studio engine selected at start |
+| `LMLA_LLM_RUNTIME_ALIAS` | `llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.89.0` | LM Studio engine selected at start |
 | `LMLA_DAEMON_SETTLE_SECONDS` | `8` | Wait before models load |
 | `LMLA_DAEMON_MAX_ATTEMPTS` | `12` | Readiness checks before giving up |
 | `LMLA_DOWNLOAD_MODELS` | `1` | Set to `0` to skip model downloads |
@@ -29,7 +29,7 @@ These can be set in your shell when you run the installer or a model command. Wi
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `LMLA_MAIN_MODEL` | unset | Active main model |
-| `LMLA_USE_QWEN3_8_27B`, `LMLA_USE_VIBETHINKER` | unset | Make that model active; each profile can define its own `LMLA_USE_...` name |
+| `LMLA_USE_QWEN4_35B_A3B`, `LMLA_USE_VIBETHINKER` | unset | Make that model active; each profile can define its own `LMLA_USE_...` name |
 | `LMLA_INSTALL_MODELS` | unset | Install exactly these profiles |
 | `LMLA_ADD_MODELS` | unset | Add these profiles to the current selection |
 | `LMLA_CONFIGURE_MODELS` | `0` | Set to `1` to open the model menu in a non-menu install |
@@ -144,6 +144,6 @@ The installer writes details to `.log/installer_components.log` inside the proje
 
 ## Download safety
 
-The desktop app and the headless server installer are checked against pinned SHA-256 values before they run. The headless server is pinned to version `0.1.5-1`. The desktop app is unpacked and checked in a temporary folder first, so a failed download cannot leave a broken `/opt/lm-studio`. The installer refuses to delete an app folder that it did not create.
+The desktop app and the headless server installer are checked against pinned SHA-256 values before they run. The headless server is pinned to version `0.1.6-1`. The desktop app is unpacked and checked in a temporary folder first, so a failed download cannot leave a broken `/opt/lm-studio`. The installer refuses to delete an app folder that it did not create.
 
 Each install also checks that `~/.lmstudio/bin/lms` runs, and repairs it with the official installer if it does not.
