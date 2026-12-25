@@ -34,7 +34,7 @@ Models in one group replace each other. Ungrouped models are added, and LM Studi
 3. The model last chosen with a switch command, when neither variable is set
 4. The catalog's default main model
 
-Keep-on models load in addition. The last choice is stored in `~/.config/lm-studio/selected-model`.
+At login, this choice replaces the model set to start. If no such model is set to start, only a true switch variable loads one. Keep-on models load in addition. The last choice is stored in `~/.config/lm-studio/selected-model`.
 
 ## Install models without the menu
 

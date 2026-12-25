@@ -155,3 +155,37 @@ fn rejected_daemon_is_restarted() {
     fs::remove_dir_all(home).unwrap();
     println!("()");
 }
+
+/// `LMLA_MAIN_MODEL`, or the last switch, replaces the startup model; a switch variable wins.
+///
+/// Parameters: none. Returns: nothing.
+#[test]
+fn main_model_replaces_the_startup_model() {
+    println!("parameters=none");
+    let home = home("main");
+    let path = home.join(".config/lmstudio-local-agents/configs/lmstudio/model-profiles.json");
+    for (startup, saved, extra, expected) in [
+        (true, "", "", "qwen3.8-27b"),
+        (true, "vibethinker\n", "", "vibethinker"),
+        (true, "vibethinker\n", "LMLA_MAIN_MODEL=qwen3.8-27b", "qwen3.8-27b"),
+        (true, "", "LMLA_MAIN_MODEL=vibethinker", "vibethinker"),
+        (true, "", "export LMLA_USE_QWEN3_8_27B=1\nLMLA_MAIN_MODEL=vibethinker", "qwen3.8-27b"),
+        (true, "unknown\n", "", "qwen3.8-27b"),
+        (false, "vibethinker\n", "", ""),
+    ] {
+        let mut catalog: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        for profile in catalog["profiles"].as_array_mut().unwrap() {
+            profile["default_startup"] = json!(startup && profile["id"] == "qwen3.8-27b");
+        }
+        fs::write(&path, catalog.to_string()).unwrap();
+        fs::write(home.join(".config/lm-studio/selected-model"), saved).unwrap();
+        settings(&home, extra);
+        let (output, calls) = run(&home);
+        assert!(output.status.success(), "{output:?}");
+        let loads: Vec<&str> = calls.lines().filter(|line| line.starts_with("sdk ") || line.starts_with("lms load ")).collect();
+        assert_eq!(loads.len(), usize::from(!expected.is_empty()), "{saved} {extra}: {loads:?}");
+        assert!(loads.iter().all(|load| load.contains(&format!("--identifier {expected}"))), "{saved} {extra}: {loads:?}");
+    }
+    fs::remove_dir_all(home).unwrap();
+    println!("()");
+}

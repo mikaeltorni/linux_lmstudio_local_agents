@@ -73,6 +73,23 @@ pub(crate) fn boot_load_specs(registry: &Value, plan: &ModelPlan, env_map: Optio
     Ok(lines)
 }
 
+/// Put the named main model in place of the switchable model that starts at login.
+///
+/// Nothing changes when no switchable model starts, so a user who turned startup off keeps it off.
+///
+/// Parameters: active - startup models, changed in place; main - the named profile.
+///
+/// Returns: nothing.
+fn replace_startup_model(active: &mut Vec<Value>, main: Value) {
+    eprintln!("replace_startup_model: count={} main={}", active.len(), main["id"]);
+    let keep_on = |profile: &Value| json_bool(profile.get("default_keep_on"));
+    if !keep_on(&main) && active.iter().any(|profile| !keep_on(profile)) {
+        active.retain(keep_on);
+        active.push(main);
+    }
+    eprintln!("replace_startup_model: ()");
+}
+
 /// Resolve the models active at boot with their complete load settings.
 ///
 /// Parameters: registry - parsed catalog; plan - resolved plan; env_map - environment, or `None` for the real one.
@@ -99,6 +116,15 @@ pub(crate) fn boot_models(registry: &Value, plan: &ModelPlan, env_map: Option<&s
         })
         .collect();
     let mut active: Vec<Value> = installed.iter().filter(|profile| autostarts_by_default(profile)).cloned().collect();
+    let switched = installed.iter().any(|profile| {
+        let name = plan.switch_env_vars.get(profile["id"].as_str().unwrap_or("")).and_then(Value::as_str).unwrap_or("");
+        !name.is_empty() && is_truthy(lookup(name).as_deref())
+    });
+    let named = lookup(&plan.main_env_var).filter(|name| !switched && !name.trim().is_empty());
+    let main = named.and_then(|name| find_profile(registry, name.trim()).cloned());
+    if let Some(main) = main.filter(|main| installed.contains(main)) {
+        replace_startup_model(&mut active, main);
+    }
     for selected in &installed {
         let pid = selected.get("id").and_then(Value::as_str).unwrap_or("");
         let var = plan.switch_env_vars.get(pid).and_then(Value::as_str).unwrap_or("");
