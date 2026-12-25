@@ -233,6 +233,30 @@ fn restore_and_invalid_requests() {
     println!("()");
 }
 
+/// Without an override, the helper installed beside the command is used from any folder.
+///
+/// Parameters: none. Returns: nothing.
+#[test]
+fn default_sdk_loader_is_an_absolute_path() {
+    println!("parameters=none");
+    let fake = Fixture::new("default-loader");
+    let bin = fake.dir.join("home/.local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let command = bin.join("lmstudio-model");
+    fs::copy(env!("CARGO_BIN_EXE_lmstudio-model"), &command).unwrap();
+    let loader = bin.join("lmstudio-sdk-loader.mjs");
+    fs::write(&loader, "").unwrap();
+    let output = Command::new(command)
+        .arg("qwen3.8-27b").arg("--catalog").arg(fake.dir.join("catalog.json"))
+        .env("HOME", fake.dir.join("home")).env("LMS_CLI", fake.dir.join("lms"))
+        .env("NODE_BIN", fake.dir.join("node")).env("FAKE", &fake.dir)
+        .env_remove("LMLA_SDK_LOADER").current_dir("/").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let expected = format!("sdk {} --model", loader.display());
+    assert!(fake.loads()[0].starts_with(&expected), "{:?}", fake.loads());
+    println!("()");
+}
+
 /// Malformed `lms` JSON falls back to the configured load key.
 ///
 /// Parameters: none. Returns: nothing.

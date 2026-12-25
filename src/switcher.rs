@@ -235,8 +235,22 @@ fn uses_advanced(profile: &Value) -> bool {
         .any(|field| !optional(profile, field).is_empty())
 }
 
+/// Locate the SDK helper: `LMLA_SDK_LOADER`, or the copy in the user's command folder.
+///
+/// Parameters: none.
+///
+/// Returns: the helper path.
+fn sdk_loader() -> String {
+    eprintln!("sdk_loader: parameters=none");
+    let path = std::env::var("LMLA_SDK_LOADER").ok().filter(|path| !path.is_empty()).unwrap_or_else(|| {
+        format!("{}/.local/bin/lmstudio-sdk-loader.mjs", std::env::var("HOME").unwrap_or_default())
+    });
+    eprintln!("sdk_loader: {path}");
+    path
+}
+
 fn sdk_args(profile: &Value, load_key: &str) -> Vec<String> {
-    let loader = std::env::var("LMLA_SDK_LOADER").unwrap_or_else(|_| "lmstudio-sdk-loader.mjs".to_string());
+    let loader = sdk_loader();
     let mut args = vec![
         std::env::var("NODE_BIN").unwrap_or_else(|_| "node".to_string()),
         loader,
