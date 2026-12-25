@@ -27,7 +27,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lm_studio_models.sh"
 # or hostile environment variable can never weaken or disable verification.
 # sha256 of https://lmstudio.ai/install.sh, the official LM Studio daemon
 # installer that install_lmstudio_daemon downloads and executes.
-LMLA_DAEMON_INSTALLER_PIN_SHA256="ec4f02263b53f89f6b058af0aafd2da7f00ed54f3f4d4d8d2cadce97efbc484b"
+LMLA_DAEMON_INSTALLER_PIN_SHA256="43594cd6f56830e8e7d90cb5b179244e4e14f5d9020fed860998ea9a23286c64"
 # sha256 of the pinned rustup-init 1.29.3 bootstrap binaries per architecture.
 RUSTUP_INIT_X86_64_SHA256="b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55"
 RUSTUP_INIT_AARCH64_SHA256="9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282"
