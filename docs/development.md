@@ -15,6 +15,7 @@ Developer notes for [Linux LM Studio Local Agents](../README.md). See also the [
 | `src/main.rs` | Catalog program, installed as `lmstudio-models` |
 | `src/menu.rs`, `src/bin/lmstudio-install-menu.rs` | Model menu |
 | `src/bin/lmstudio-snippets.rs` | Installer helper |
+| `src/download.rs`, `src/bin/lmstudio-download-models.rs` | Model downloads for the installer and the login service |
 | `scripts/lmstudio_sdk_loader.mjs` | Loads models through the LM Studio SDK |
 | `src/catalog_tests.rs`, `tests/*.rs` | Catalog rules and command tests |
 

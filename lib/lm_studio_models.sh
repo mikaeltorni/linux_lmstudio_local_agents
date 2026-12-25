@@ -125,60 +125,27 @@ lmla_write_selected_catalog() {
   lmla_write_selected_catalog_from "$1" "$LMLA_CONFIG_DIR/model-profiles.json"
 }
 
-# lmla_download_models — download the installable models named in the user's
-# customized catalog, verifying sha256 and resuming partial downloads. Honors
-# LMLA_DOWNLOAD_MODELS=0 (skip). The set of models is the catalog's
-# default_install set (already the user's per-model selection). Fail closed:
-# a direct http(s) download without a sha256 pin (a custom model added without
-# LMLA_CUSTOM_MODEL_SHA256) is refused instead of fetched unverified, and a
-# downloaded .part whose sha256 does not match the pin is removed and fails the
-# run instead of being moved into place;
-# models fetched through `lms get` (download_source, e.g. Hugging Face repo
-# URLs) keep their existing behavior.
+# lmla_download_models - download the selected models before returning.
+# LMLA_DOWNLOAD_MODELS=0 skips it. Pinned files are verified before use, and an
+# unpinned http(s) file (a custom model without LMLA_CUSTOM_MODEL_SHA256) is refused.
+# Parameters: none.
+# Returns: zero when every selected model is present, otherwise nonzero.
 lmla_download_models() {
-  [ "${LMLA_DOWNLOAD_MODELS:-1}" = "1" ] || { msg "Skipping model downloads (LMLA_DOWNLOAD_MODELS=0)"; return 0; }
-  local catalog status=0
-  catalog="$(lmla_target_catalog)"
-  # Unit Separator is non-whitespace, so Bash preserves an empty source field
-  # between the direct URL and model path instead of shifting later columns.
-  while IFS=$'\x1f' read -r model_id download_url download_source model_path sha256; do
-    if [ -n "$download_source" ]; then
-      msg "Downloading LM Studio model from catalog: $model_id"
-      run_as_target env PATH="$TARGET_HOME/.lmstudio/bin:$TARGET_HOME/.local/bin:$PATH" \
-        lms get --gguf --yes "$download_source"
-      continue
-    fi
-    [ -n "$download_url" ] || continue
-    if [ -z "$sha256" ]; then
-      msg "Refusing to download $model_id from $download_url without a sha256 pin (custom http(s) downloads require LMLA_CUSTOM_MODEL_SHA256)"
-      status=1
-      continue
-    fi
-    local model_file="$TARGET_HOME/.lmstudio/models/$model_path"
-    if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
-      continue
-    fi
-    msg "Downloading LM Studio model: $model_id"
-    run_as_target mkdir -p "$(dirname "$model_file")"
-    local partial="${model_file}.part"
-    run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - "$download_url" --output "$partial"
-    # Fail closed like scripts/lmstudio_download_models.sh: install only when the
-    # partial verifies against the pinned sha256; on mismatch remove the
-    # unverified .part, fail the run, and never mv it into place.
-    if ! run_as_target bash -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$sha256" "$partial"; then
-      msg "sha256 mismatch for $model_id; removing unverified partial and refusing to install"
-      run_as_target rm -f -- "$partial"
-      status=1
-      continue
-    fi
-    run_as_target mv "$partial" "$model_file"
-  done < <("$(lmla_models_cli)" download-list --catalog "$catalog")
+  printf 'parameters=none\n' >&2
+  local status=0
+  if [ "${LMLA_DOWNLOAD_MODELS:-1}" = "1" ]; then
+    run_as_target env HOME="$TARGET_HOME" LMLA_CATALOG="$(lmla_target_catalog)" \
+      LMLA_MODELS_DIR="$TARGET_HOME/.lmstudio/models" LMLA_INSTALL_MODELS="${LMLA_INSTALL_MODELS:-}" \
+      "$LMLA_DIR/target/release/lmstudio-download-models" --strict || status=$?
+  else
+    msg "Skipping model downloads (LMLA_DOWNLOAD_MODELS=0)"
+  fi
   printf '%s\n' "$status" >&2
   return "$status"
 }
 
 # lmla_install_model_download_service — install the resumable background download
-# script and a systemd --user oneshot unit that runs it on every login. Selected
+# command and a systemd --user oneshot unit that runs it on every login. Selected
 # models can be many gigabytes; downloading them inline blocks the master
 # installer (and every repository sequenced after it) for the entire transfer,
 # so a clean install never reaches the later components. Running the download as
@@ -189,7 +156,7 @@ lmla_install_model_download_service() {
   bin_dir="$(lmla_bin_dir)"
   unit_dir="$TARGET_HOME/.config/systemd/user"
   service="${LMLA_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
-  run_as_target install -D -m 0755 "$LMLA_DIR/scripts/lmstudio_download_models.sh" \
+  run_as_target install -D -m 0755 "$LMLA_DIR/target/release/lmstudio-download-models" \
     "$bin_dir/lmstudio-download-models"
   run_as_target mkdir -p "$unit_dir"
   run_as_target tee "$unit_dir/$service" >/dev/null <<EOF
@@ -204,6 +171,18 @@ WantedBy=default.target
 EOF
   reload_systemd_daemon || log "warn" "systemctl daemon-reload failed, continuing."
   enable_systemd_service "$service" || log "warn" "enabling $service failed, continuing."
+}
+
+# lmla_remove_model_download_service - stop background downloads and remove their command.
+# Without this, a removed models component would keep downloading at every login.
+# Parameters: none. Returns: zero.
+lmla_remove_model_download_service() {
+  printf 'parameters=none\n' >&2
+  local service="${LMLA_DOWNLOAD_SERVICE_NAME:-lmstudio-model-download.service}"
+  run_as_target systemctl --user disable --now "$service" 2>/dev/null || true
+  run_as_target rm -f "$TARGET_HOME/.config/systemd/user/$service" "$(lmla_bin_dir)/lmstudio-download-models"
+  run_as_target systemctl --user daemon-reload 2>/dev/null || true
+  printf '0\n' >&2
 }
 
 # Reload the updated catalog in a background download pass. Partial files

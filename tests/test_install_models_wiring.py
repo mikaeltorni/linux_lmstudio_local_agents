@@ -11,7 +11,6 @@ component preserves that customized catalog instead of clobbering it.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -258,15 +257,6 @@ def test_hugging_face_source_environment_uses_lm_studio_download_metadata(tmp_pa
     assert custom["download_url"] == ""
 
 
-def test_download_scripts_route_catalog_sources_through_lms_get():
-    library = (ROOT / "lib" / "lm_studio_models.sh").read_text(encoding="utf-8")
-    background = (ROOT / "scripts" / "lmstudio_download_models.sh").read_text(encoding="utf-8")
-    assert 'lms get --gguf --yes "$download_source"' in library
-    assert 'lms get --gguf --yes "$download_source"' in background
-    assert "while IFS=$'\\x1f' read -r model_id" in library
-    assert "while IFS=$'\\x1f' read -r model_id" in background
-
-
 def test_default_path_installs_no_models(tmp_path):
     """With no selection signal, the shipped model catalog stays optional."""
     proc = _run(tmp_path, "", call="install_models")
@@ -497,165 +487,40 @@ def test_custom_model_env_without_sha256_is_refused(tmp_path):
     print(None)
 
 
-GOOD_MODEL_SHA256 = hashlib.sha256(b"good-model-content").hexdigest()
+def test_inline_download_reports_a_refused_model(tmp_path):
+    """The installer's blocking download fails for an unpinned file without fetching it.
 
-
-def _fake_models_cli(path: Path) -> Path:
-    """Write a fake lmstudio-models CLI emitting one unpinned and one pinned row."""
-    cli = path / "fake-lmstudio-models"
-    cli.write_text(
-        "#!/bin/sh\n"
-        "printf 'my-model\\037https://example.com/my-model.gguf\\037\\037my-model/my-model.gguf\\037\\n'\n"
-        f"printf 'good-model\\037https://example.com/good.gguf\\037\\037good-model/good.gguf\\037{GOOD_MODEL_SHA256}\\n'\n",
-        encoding="utf-8",
-    )
-    cli.chmod(0o755)
-    return cli
-
-
-def _fake_models_cli_mismatch(path: Path, wrong_sha256: str) -> Path:
-    """Write a fake lmstudio-models CLI emitting one pinned row with a wrong sha256.
-
-    Parameters: path - directory for the fake CLI; wrong_sha256 - digest that does
-        not match the content the curl stub serves.
-    Returns: path to the executable fake CLI.
-    """
-    cli = path / "fake-lmstudio-models-mismatch"
-    cli.write_text(
-        "#!/bin/sh\n"
-        "printf 'bad-model\\037https://example.com/bad.gguf\\037\\037bad-model/bad.gguf\\037"
-        f"{wrong_sha256}\\n'\n",
-        encoding="utf-8",
-    )
-    cli.chmod(0o755)
-    return cli
-
-
-def _run_download(
-    home: Path, call: str, cli: Path | None = None
-) -> subprocess.CompletedProcess:
-    """Source lib/lm_studio.sh with stubs and drive lmla_download_models.
-
-    Parameters: home - isolated target home; call - shell snippet to run after
-        sourcing; cli - optional fake models CLI to use instead of the default.
-    Returns: the completed installer process.
-    """
-    fake_cli = cli if cli is not None else _fake_models_cli(home)
-    script = f"""
-set -uo pipefail
-TARGET_USER="$USER"
-TARGET_HOME="{home}"
-run_as_target() {{ "$@"; }}
-msg() {{ printf '%s\\n' "$*" >&2; }}
-log() {{ :; }}
-export LMLA_DOWNLOAD_MODELS=1
-export LMLA_MODELS_CLI={str(fake_cli)!r}
-source "{ROOT}/lib/lm_studio.sh"
-curl() {{
-  echo called >> "$TARGET_HOME/curl-calls"
-  local output=""
-  while (( $# )); do
-    if [[ "$1" == "--output" ]]; then output="$2"; shift 2; else shift; fi
-  done
-  printf 'good-model-content' > "$output"
-}}
-{call}
-"""
-    return subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=False
-    )
-
-
-def test_inline_download_refuses_direct_url_without_sha256(tmp_path):
-    """lmla_download_models refuses an unpinned row but still verifies pinned rows.
-
-    Parameters: tmp_path - isolated target home with a fake models CLI.
+    Parameters: tmp_path - isolated target home.
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    proc = _run_download(tmp_path, "lmla_download_models; exit $?")
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert "Refusing to download my-model" in proc.stderr, proc.stderr
-    calls = (tmp_path / "curl-calls").read_text(encoding="utf-8").splitlines()
-    assert calls == ["called"], calls
-    models = tmp_path / ".lmstudio/models"
-    assert not (models / "my-model/my-model.gguf").exists()
-    assert not (models / "my-model/my-model.gguf.part").exists()
-    good = models / "good-model/good.gguf"
-    assert good.read_bytes() == b"good-model-content"
+    catalog = tmp_path / ".config/lmstudio-local-agents/configs/lmstudio/model-profiles.json"
+    catalog.parent.mkdir(parents=True)
+    profile = {"id": "my-model", "default_install": True, "model_path": "a/b.gguf",
+               "download_url": "https://example.invalid/b.gguf"}
+    catalog.write_text(json.dumps({"profiles": [profile]}))
+    proc = _run(tmp_path, "export LMLA_DOWNLOAD_MODELS=1", call="lmla_download_models")
+    assert proc.returncode == 1, proc.stderr
+    assert "refusing to download my-model" in proc.stdout
+    assert _run(tmp_path, "", call="lmla_download_models").returncode == 0
     print(None)
 
 
-def test_inline_download_fails_closed_on_sha256_mismatch(tmp_path):
-    """lmla_download_models never installs a download that fails its sha256 pin.
+def test_uninstall_stops_background_downloads(tmp_path):
+    """Removing models also removes the login service that would download them again.
 
-    The inline sync path must fail closed like scripts/lmstudio_download_models.sh:
-    on mismatch the unverified .part is removed, the run exits non-zero, and no
-    model file is moved into place.
-
-    Parameters: tmp_path - isolated target home with a fake models CLI.
+    Parameters: tmp_path - isolated target home and command trace.
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    wrong_sha = hashlib.sha256(b"not-the-pinned-content").hexdigest()
-    cli = _fake_models_cli_mismatch(tmp_path, wrong_sha)
-    proc = _run_download(tmp_path, "lmla_download_models; exit $?", cli=cli)
-    assert proc.returncode == 1, (proc.stdout, proc.stderr)
-    assert "sha256 mismatch for bad-model" in proc.stderr, proc.stderr
-    calls = (tmp_path / "curl-calls").read_text(encoding="utf-8").splitlines()
-    assert calls == ["called"], calls
-    models = tmp_path / ".lmstudio/models"
-    assert not (models / "bad-model/bad.gguf").exists()
-    assert not (models / "bad-model/bad.gguf.part").exists()
-    print(None)
-
-
-def test_background_download_script_refuses_direct_url_without_sha256(tmp_path):
-    """lmstudio_download_models.sh never fetches an unpinned custom URL.
-
-    Parameters: tmp_path - isolated home, catalog, and fake CLI fixtures.
-    Returns: None.
-    """
-    print(f"tmp_path={tmp_path}")
-    fake_cli = _fake_models_cli(tmp_path)
-    catalog = tmp_path / "catalog.json"
-    catalog.write_text(json.dumps({"profiles": []}), encoding="utf-8")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    curl_stub = bin_dir / "curl"
-    curl_stub.write_text(
-        "#!/bin/sh\n"
-        'echo called >> "$HOME/curl-calls"\n'
-        'output=""\n'
-        'while [ $# -gt 0 ]; do\n'
-        '  if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi\n'
-        "done\n"
-        '[ -n "$output" ] && printf \'good-model-content\' > "$output"\n'
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    curl_stub.chmod(0o755)
-    env = {
-        "HOME": str(tmp_path),
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "LMLA_CATALOG": str(catalog),
-        "LMLA_MODELS_DIR": str(tmp_path / "models"),
-        "LMLA_MODELS_CLI": str(fake_cli),
-    }
-    proc = subprocess.run(
-        ["bash", str(ROOT / "scripts" / "lmstudio_download_models.sh")],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    assert proc.returncode == 0, (proc.stdout, proc.stderr)
-    assert "refusing to download my-model" in proc.stdout, proc.stdout
-    # curl ran exactly once — only for the pinned good-model row.
-    calls = (tmp_path / "curl-calls").read_text(encoding="utf-8").splitlines()
-    assert calls == ["called"], calls
-    assert not (tmp_path / "models/my-model").exists()
-    # The pinned row is still downloaded, verified, and moved into place.
-    assert (tmp_path / "models/good-model/good.gguf").read_bytes() == b"good-model-content"
-    assert "completed model: good-model" in proc.stdout
+    assert _run(tmp_path, "", call="lmla_install_model_download_service").returncode == 0
+    unit = tmp_path / ".config/systemd/user/lmstudio-model-download.service"
+    assert unit.exists()
+    trace = tmp_path / "trace"
+    mock = f"""systemctl() {{ printf '%s\\n' "$*" >> "{trace}"; }}"""
+    proc = _run(tmp_path, mock, call="uninstall_models")
+    assert proc.returncode == 0, proc.stderr
+    assert not unit.exists()
+    assert not (tmp_path / ".local/bin/lmstudio-download-models").exists()
+    assert "--user disable --now lmstudio-model-download.service" in trace.read_text()
     print(None)

@@ -683,6 +683,8 @@ uninstall_models() {
 
   msg "Removing LM Studio model registry and helper commands (weights left in ~/.lmstudio)"
 
+  lmla_remove_model_download_service
+
   # Remove the helper scripts that enable lms ls functionality, but only when no
   # other installed component still runs them (serve's ExecStart is the boot
   # script, which in turn calls lmstudio-models).

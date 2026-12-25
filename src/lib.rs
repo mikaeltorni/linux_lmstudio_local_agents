@@ -10,6 +10,7 @@
 mod boot;
 mod cli;
 mod custom;
+pub mod download;
 pub mod menu;
 mod plan;
 mod registry;

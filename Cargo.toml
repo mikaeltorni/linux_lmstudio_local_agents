@@ -20,6 +20,10 @@ path = "src/bin/lmstudio-install-menu.rs"
 name = "lmstudio-model"
 path = "src/bin/lmstudio-model.rs"
 
+[[bin]]
+name = "lmstudio-download-models"
+path = "src/bin/lmstudio-download-models.rs"
+
 [dependencies]
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
