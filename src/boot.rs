@@ -225,15 +225,32 @@ pub(crate) fn installable_ids(registry: &Value, selected: Option<&[String]>) -> 
         .collect())
 }
 
+/// Validate and build one download-list row for a companion shard entry.
+///
+/// Parameters: pid - owning model profile id; entry - JSON object from `extra_files`.
+/// Returns: one unit-separated download line, or an error when required fields are missing.
+fn extra_file_download_spec(pid: &str, entry: &Value) -> Result<String, String> {
+    eprintln!("extra_file_download_spec: pid={pid} is_object={}", entry.is_object());
+    let Some(object) = entry.as_object() else {
+        return Err(format!("extra_files entry for {pid} must be an object"));
+    };
+    let url = object.get("download_url").and_then(Value::as_str).unwrap_or("").trim();
+    let model_path = object.get("model_path").and_then(Value::as_str).unwrap_or("").trim();
+    if url.is_empty() || model_path.is_empty() {
+        return Err(format!("extra_files entry for {pid} requires non-empty download_url and model_path"));
+    }
+    let sha256 = object.get("sha256").map(py_download_value).unwrap_or_default();
+    let line = [pid, url, "", model_path, sha256.as_str()].join(&FIELD_SEPARATOR.to_string());
+    eprintln!("extra_file_download_spec: model_path={model_path}");
+    Ok(line)
+}
+
 /// Build the download-list lines for the installable models that have a source.
 ///
-/// # Arguments
-/// * `registry` - the parsed registry.
-/// * `selected` - explicit ids, or `None`/empty for the `default_install` set.
-///
-/// # Returns
-/// One unit-separated line per downloadable model.
+/// Parameters: registry - parsed catalog; selected - explicit ids, or `None`/empty for the `default_install` set.
+/// Returns: one unit-separated line per downloadable file (primary plus any `extra_files`).
 pub(crate) fn download_specs(registry: &Value, selected: Option<&[String]>) -> Result<Vec<String>, String> {
+    eprintln!("download_specs: selected={selected:?}");
     let mut lines = Vec::new();
     for pid in installable_ids(registry, selected)? {
         let Some(profile) = find_profile(registry, &pid) else { continue };
@@ -248,6 +265,15 @@ pub(crate) fn download_specs(registry: &Value, selected: Option<&[String]>) -> R
             .collect::<Vec<_>>()
             .join(&FIELD_SEPARATOR.to_string());
         lines.push(line);
+        if let Some(extra) = profile.get("extra_files") {
+            let Some(entries) = extra.as_array() else {
+                return Err(format!("extra_files for {pid} must be a list"));
+            };
+            for entry in entries {
+                lines.push(extra_file_download_spec(&pid, entry)?);
+            }
+        }
     }
+    eprintln!("download_specs: count={}", lines.len());
     Ok(lines)
 }

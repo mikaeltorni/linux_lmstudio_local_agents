@@ -159,3 +159,65 @@ fn catalog_and_option_errors() {
     fs::remove_dir_all(home).unwrap();
     println!("()");
 }
+
+/// Multi-shard profiles download and verify every shard, and reject unpinned or malformed shards.
+///
+/// Parameters: none.
+/// Returns: nothing.
+#[test]
+fn multi_shard_profiles_download_and_verify_every_file() {
+    println!("parameters=none");
+    let shard_profile = json!({
+        "id": "sharded",
+        "default_install": true,
+        "download_url": "https://example.com/sharded-00001-of-00002.gguf",
+        "model_path": "owner/sharded/sharded-00001-of-00002.gguf",
+        "sha256": PIN,
+        "extra_files": [{
+            "download_url": "https://example.com/sharded-00002-of-00002.gguf",
+            "model_path": "owner/sharded/sharded-00002-of-00002.gguf",
+            "sha256": PIN
+        }]
+    });
+    let home_ok = home("shards-ok", json!([shard_profile]));
+    let output = run(&home_ok, &["--strict"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(read(&home_ok, ".lmstudio/models/owner/sharded/sharded-00001-of-00002.gguf"), "good-model-content");
+    assert_eq!(read(&home_ok, ".lmstudio/models/owner/sharded/sharded-00002-of-00002.gguf"), "good-model-content");
+    assert_eq!(read(&home_ok, "calls").lines().count(), 2);
+    assert!(run(&home_ok, &["--strict"]).status.success());
+    assert_eq!(read(&home_ok, "calls").lines().count(), 2);
+    fs::remove_dir_all(home_ok).unwrap();
+
+    let unpinned_shard = json!({
+        "id": "sharded-open",
+        "default_install": true,
+        "download_url": "https://example.com/open-00001-of-00002.gguf",
+        "model_path": "owner/open/open-00001-of-00002.gguf",
+        "sha256": PIN,
+        "extra_files": [{
+            "download_url": "https://example.com/open-00002-of-00002.gguf",
+            "model_path": "owner/open/open-00002-of-00002.gguf",
+            "sha256": ""
+        }]
+    });
+    let home_open = home("shards-open", json!([unpinned_shard]));
+    let output = run(&home_open, &["--strict"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(!home_open.join(".lmstudio/models/owner/open/open-00002-of-00002.gguf").exists());
+    fs::remove_dir_all(home_open).unwrap();
+
+    let malformed_shard = json!({
+        "id": "sharded-bad",
+        "default_install": true,
+        "download_url": "https://example.com/bad-00001-of-00002.gguf",
+        "model_path": "owner/bad/bad-00001-of-00002.gguf",
+        "sha256": PIN,
+        "extra_files": [{"download_url": "https://example.com/missing-path.gguf"}]
+    });
+    let home_bad = home("shards-bad", json!([malformed_shard]));
+    let output = run(&home_bad, &["--strict"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    fs::remove_dir_all(home_bad).unwrap();
+    println!("()");
+}
