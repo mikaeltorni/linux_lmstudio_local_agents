@@ -57,6 +57,15 @@ exit 97
     environment = dict(PATH=str(tools)+':/usr/bin:/bin',HOME=str(home),USER=os.environ.get('USER','mk'),
                        XDG_CONFIG_HOME=str(home/'config'),XDG_STATE_HOME=str(home/'state'),
                        XDG_CACHE_HOME=str(home/'cache'),XDG_SESSION_TYPE='unknown',EFFECTS=str(effects),TERM='xterm')
+    metadata = {}
+    for option in ('--list-configurable-components', '--list-select-configure-components',
+                   '--list-component-config-values'):
+        result = subprocess.run(['bash', str(checkout/'install.sh'), option], cwd=checkout,
+                                env=environment, capture_output=True, timeout=40, check=True)
+        metadata[option] = result.stdout
+    assert metadata == {'--list-configurable-components': b'models\n',
+                        '--list-select-configure-components': b'',
+                        '--list-component-config-values': b''}, metadata
     combined = temporary/'combined-output'
     prefix = b'previous setup output\n'
     with combined.open('wb') as stream:
