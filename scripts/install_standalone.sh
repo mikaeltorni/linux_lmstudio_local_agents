@@ -69,7 +69,7 @@ main() {
 # Listing/help must print only their own output (the master parses it).
 case "${1:-}" in
   --list-startup-components) lmla_list_startup_components; exit $? ;;
-  --list-components|--list-configurable-components|--configure-component|--configure-component=*|--export-selection|--detect|--help|-h|--uninstall|--uninstall=*) component_main "$@"; exit $? ;;
+  --list-components|--list-configurable-components|--list-select-configure-components|--list-component-config-values|--configure-component|--configure-component=*|--export-selection|--detect|--help|-h|--uninstall|--uninstall=*) component_main "$@"; exit $? ;;
 esac
 
 main "$@"
